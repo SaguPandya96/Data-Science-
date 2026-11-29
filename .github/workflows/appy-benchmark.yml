@@ -1,0 +1,151 @@
+name: Appy benchmark
+
+# Reruns every benchmark round and checks the committed numbers. It takes over an hour, so it
+# runs only when something the benchmark reads changes: the memory and evaluation code, the
+# modules they import, the configs, the scripts, the committed reports and the real-model
+# tests. Everything else (tools, connectors, the CLI, the web app) is covered by appy-tests.
+# src/appy/schema.py is left out on purpose: it only adds tables the benchmark never touches,
+# and appy-tests opens a database with it on every change.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "End to end data science project/appy-personal-agent/src/appy/memory/**"
+      - "End to end data science project/appy-personal-agent/src/appy/evaluation/**"
+      - "End to end data science project/appy-personal-agent/src/appy/__init__.py"
+      - "End to end data science project/appy-personal-agent/src/appy/clock.py"
+      - "End to end data science project/appy-personal-agent/src/appy/db.py"
+      - "End to end data science project/appy-personal-agent/src/appy/settings.py"
+      - "End to end data science project/appy-personal-agent/src/appy/model.py"
+      - "End to end data science project/appy-personal-agent/configs/**"
+      - "End to end data science project/appy-personal-agent/scripts/**"
+      - "End to end data science project/appy-personal-agent/reports/**"
+      - "End to end data science project/appy-personal-agent/tests/test_rerank.py"
+      - "End to end data science project/appy-personal-agent/tests/test_transformer.py"
+      - "End to end data science project/appy-personal-agent/tests/conftest.py"
+      - "End to end data science project/appy-personal-agent/pyproject.toml"
+      - ".github/workflows/appy-benchmark.yml"
+  pull_request:
+    paths:
+      - "End to end data science project/appy-personal-agent/src/appy/memory/**"
+      - "End to end data science project/appy-personal-agent/src/appy/evaluation/**"
+      - "End to end data science project/appy-personal-agent/src/appy/__init__.py"
+      - "End to end data science project/appy-personal-agent/src/appy/clock.py"
+      - "End to end data science project/appy-personal-agent/src/appy/db.py"
+      - "End to end data science project/appy-personal-agent/src/appy/settings.py"
+      - "End to end data science project/appy-personal-agent/src/appy/model.py"
+      - "End to end data science project/appy-personal-agent/configs/**"
+      - "End to end data science project/appy-personal-agent/scripts/**"
+      - "End to end data science project/appy-personal-agent/reports/**"
+      - "End to end data science project/appy-personal-agent/tests/test_rerank.py"
+      - "End to end data science project/appy-personal-agent/tests/test_transformer.py"
+      - "End to end data science project/appy-personal-agent/tests/conftest.py"
+      - "End to end data science project/appy-personal-agent/pyproject.toml"
+      - ".github/workflows/appy-benchmark.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: "End to end data science project/appy-personal-agent"
+
+jobs:
+  reproduce:
+    # Each round reruns on its own, so the rounds are split across parallel jobs. One job
+    # running all of them took about five hours on a slow runner, close to the six-hour limit.
+    # The groups are balanced on the slowest timings seen so far (about 90 minutes at most).
+    name: Benchmark numbers reproduce (rounds ${{ matrix.group }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: "1-10"
+            rounds: "4 5 6 7 8 9 10"
+            # Round 7's rerankers are on disk here; the shipped one (round 18's) is tested in group 18.
+            tests: tests/test_rerank.py --deselect tests/test_rerank.py::test_real_shipped_reranker_is_deterministic_and_semantic
+          - group: "11-12"
+            rounds: "11 12"
+          - group: "13-14"
+            rounds: "13 14"
+          - group: "15-16"
+            rounds: "15 16"
+            tests: tests/test_transformer.py  # the shipped encoder is round 16's int8 model
+          - group: "17"
+            rounds: "17"
+          - group: "18"
+            rounds: "18"
+            # The shipped reranker is round 18's, and this group already has it on disk.
+            tests: tests/test_rerank.py::test_real_shipped_reranker_is_deterministic_and_semantic
+    env:
+      APPY_MODEL_DIR: ~/.cache/appy/models
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "End to end data science project/appy-personal-agent/pyproject.toml"
+
+      - name: Install project
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,embed,transformer]"
+
+      - name: Free disk space for the models
+        # Rounds 13 and 14 keep about 12 GB of models on disk. Removing toolchains this job
+        # does not use (.NET, Android, Haskell) leaves room for them and the cache archive.
+        working-directory: .
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+
+      - name: Restore downloaded encoders
+        # Keyed on the pinned checksums. Each model sits in a folder named after its own
+        # checksum, so falling back to an older cache is safe: a changed model is still
+        # downloaded fresh. Every model is pinned on Hugging Face, so a cache miss only
+        # costs download time.
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/appy/models
+          key: appy-encoders-${{ matrix.group }}-${{ hashFiles('End to end data science project/appy-personal-agent/configs/eval.toml') }}
+          restore-keys: appy-encoders-${{ matrix.group }}-
+
+      - name: Rerun rounds 1 and 2, which must match exactly
+        # Rounds 1 and 2 use no transformer models, so their metrics regenerate bit for bit.
+        if: matrix.group == '1-10'
+        run: |
+          python scripts/run_benchmark.py > /dev/null
+          python scripts/question_breakdown.py > /dev/null
+          python scripts/run_round2.py > /dev/null
+          git diff --exit-code -- reports/metrics ':!reports/metrics/*_timing.json' \
+            ':!reports/metrics/round[4-9].*' ':!reports/metrics/round1[0-9].*'
+
+      - name: Rerun rounds ${{ matrix.rounds }}
+        run: |
+          for round in ${{ matrix.rounds }}; do
+            echo "::group::Round $round"
+            python "scripts/run_round$round.py" > /dev/null
+            echo "::endgroup::"
+          done
+
+      - name: Real encoders and rerankers are deterministic
+        if: matrix.tests
+        run: APPY_TEST_MODEL_DIR="$HOME/.cache/appy/models" python -m pytest ${{ matrix.tests }}
+
+      - name: Committed metrics match a fresh run
+        # Every number in the README comes from these files. Rounds 4 onwards use transformer
+        # models, whose last bits vary with the runner's CPU, so their decisions must match
+        # exactly and their rates to within 0.5 points (scripts/check_metrics.py). Timing
+        # files depend on the machine and are left out.
+        run: |
+          files=()
+          for round in ${{ matrix.rounds }}; do
+            files+=("reports/metrics/round$round.json")
+          done
+          python scripts/check_metrics.py "${files[@]}"
