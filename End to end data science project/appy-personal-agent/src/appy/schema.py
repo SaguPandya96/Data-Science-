@@ -85,4 +85,24 @@ CREATE TABLE IF NOT EXISTS triage_rules (
     label   TEXT NOT NULL CHECK (label IN ('urgent', 'needs_you', 'fyi', 'ignore')),
     set_at  TEXT NOT NULL
 );
+
+-- Expenses, mostly read from receipt emails. Amounts in cents.
+CREATE TABLE IF NOT EXISTS expenses (
+    id           INTEGER PRIMARY KEY,
+    message_id   TEXT UNIQUE,
+    merchant     TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    currency     TEXT NOT NULL,
+    spent_on     TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS expenses_month ON expenses(spent_on);
+-- The user's category for a merchant, applied to its later receipts.
+CREATE TABLE IF NOT EXISTS expense_categories (
+    merchant TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    set_at   TEXT NOT NULL
+);
 """

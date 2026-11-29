@@ -17,6 +17,7 @@ appy slots [MINUTES]      suggest good meeting times
 appy commitments          what you owe people and what you wait on;  appy done ID
 appy remind TEXT WHEN     set a reminder ("friday 3pm");  appy nudges  shows what's due
 appy triage [--label L]   sort recent mail: urgent, needs_you, fyi, ignore
+appy expenses [--scan]    this month's spending from receipt emails (--month 2026-10)
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -316,6 +317,35 @@ def cmd_week(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_expenses(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from appy import receipts
+
+    conn = connect(args.db)
+    now = SystemClock().now()
+    if args.scan:
+        added = receipts.scan(conn, now, since=now - timedelta(days=args.days))
+        print(f"{added} new receipts recorded.")
+    month = args.month or now.strftime("%Y-%m")
+    summary = receipts.summary(conn, month)
+    if not summary["count"]:
+        print(f"No expenses for {month}. `appy expenses --scan` reads receipts from your mail.")
+        return 0
+    print(f"{month}: {summary['count']} expenses")
+    for currency, info in summary["currencies"].items():
+        print(f"\n{currency} {info['total']}")
+        for category, total in info["by_category"].items():
+            print(f"  {category:<14} {total:>10}")
+    print()
+    for item in receipts.listing(conn, month, limit=args.limit):
+        print(
+            f"#{item['id']:<4} {item['spent_on']}  {item['merchant'][:24]:<24}"
+            f" {item['currency']} {item['amount']:>9}  {item['category']}"
+        )
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -519,6 +549,12 @@ def build_parser() -> argparse.ArgumentParser:
     triage_cmd.add_argument("--set", nargs=2, metavar=("MESSAGE_ID", "LABEL"))
     triage_cmd.add_argument("--sender", action="store_true", help="with --set: the whole sender")
     triage_cmd.set_defaults(func=cmd_triage)
+    expenses = sub.add_parser("expenses", help="spending from receipt emails")
+    expenses.add_argument("--month", help="YYYY-MM; default this month")
+    expenses.add_argument("--scan", action="store_true", help="read new receipts first")
+    expenses.add_argument("--days", type=int, default=60, help="with --scan: how far back")
+    expenses.add_argument("--limit", type=int, default=20)
+    expenses.set_defaults(func=cmd_expenses)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)

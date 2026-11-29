@@ -55,6 +55,10 @@ chatting:
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.
+- **Tracks spending from receipt emails** (`appy expenses --scan`): reads the shop's
+  schema.org order data when it's there and a labelled total ("Order Total: $121.24")
+  otherwise, counts refunds as negative, keeps amounts in cents per currency, and
+  learns your category for a merchant once you change it.
 - **Reviews your week** (`appy week`): what got done, what slipped, who you're still
   waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
   suggested priorities. Free, like the brief.
@@ -592,6 +596,7 @@ src/appy/
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
   weekly.py           the weekly review
+  receipts.py         expenses from receipts;  structured.py reads schema.org email markup
   triage.py           inbox triage rules and the user's overrides
   scheduling.py       meeting-time suggestions;  prefs.py  working hours and other settings
   evaluation/         synthetic users, benchmark rounds, report tables, live check
