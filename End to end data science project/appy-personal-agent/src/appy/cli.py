@@ -1,5 +1,6 @@
 """appy: chat with your agent, read your brief, review what it wants to do.
 
+appy web [--demo]         open the app in your browser (phone-friendly; chat needs a key)
 appy chat                 talk to Appy (needs an Anthropic API key)
 appy brief                today's agenda, due tasks, stale goals, pending approvals
 appy week                 weekly review: done, slipped, goals, next week, priorities
@@ -58,12 +59,18 @@ def cmd_chat(args: argparse.Namespace) -> int:
     import anthropic
 
     from appy.agent import Agent
+    from appy.connectors import load_services
     from appy.model import ClaudeModel, api_key_available
 
     if not api_key_available():
         print("Set ANTHROPIC_API_KEY (or run `ant auth login`) to chat.", file=sys.stderr)
     conn = connect(args.db)
-    agent = Agent(conn, ClaudeModel(model=args.model, effort=args.effort))
+    agent = Agent(
+        conn,
+        ClaudeModel(model=args.model, effort=args.effort),
+        SystemClock(),
+        services=load_services(),
+    )
     print("Appy is listening. /brief, /memories, /approvals, /quit\n")
     while True:
         try:
@@ -549,6 +556,71 @@ def cmd_reject(args: argparse.Namespace) -> int:
     return 0
 
 
+def _lan_address() -> str:
+    """This computer's address on the local network, for opening the app on a phone."""
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("10.255.255.255", 1))  # picks a route; sends nothing
+            return str(probe.getsockname()[0])
+        except OSError:
+            return "127.0.0.1"
+
+
+def cmd_web(args: argparse.Namespace) -> int:
+    import secrets
+    import webbrowser
+
+    from appy.connectors import load_services
+    from appy.demo import seed_if_empty
+    from appy.model import ClaudeModel, Model, api_key_available
+    from appy.web.api import Api
+    from appy.web.server import Config, make_server
+
+    db = Path(args.db).expanduser()
+    if args.demo:
+        if args.db == str(DEFAULT_DB):  # never mix the made-up user into your real data
+            db = default_db().with_name("demo.db")
+        db.parent.mkdir(parents=True, exist_ok=True)
+        seed_if_empty(connect(db), SystemClock())
+
+    def model() -> Model:
+        return ClaudeModel(model=args.model, effort=args.effort)
+
+    config = Config(host=args.host, port=args.port)
+    if not config.local_only:
+        config.access_key = secrets.token_urlsafe(18)
+    api = Api(db, services=load_services(), model_factory=model if api_key_available() else None)
+    try:
+        server = make_server(api, config)
+    except OSError as error:
+        print(f"Can't listen on {args.host}:{args.port}: {error.strerror}.", file=sys.stderr)
+        print("Try another port, for example `appy web --port 8766`.", file=sys.stderr)
+        return 1
+    if config.local_only:
+        url = f"http://127.0.0.1:{config.port}/"
+    else:
+        host = _lan_address() if args.host in ("0.0.0.0", "::") else args.host
+        url = f"http://{host}:{config.port}/?key={config.access_key}"
+    print(f"Appy is open at {url}")
+    print(f"Data: {db}" + ("  (the made-up demo user)" if args.demo else ""))
+    if not api_key_available():
+        print("Chat is off until ANTHROPIC_API_KEY is set; everything else works.")
+    if not config.local_only:
+        print("Anyone on this network with that link can use Appy. Keep the key private.")
+    print("Press Ctrl+C to stop.")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+    return 0
+
+
 def cmd_demo(args: argparse.Namespace) -> int:
     from appy.demo import seed_if_empty
 
@@ -629,6 +701,15 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("--model", default="claude-opus-5-5")
     chat.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
     chat.set_defaults(func=cmd_chat)
+
+    web = sub.add_parser("web", help="open the app in your browser")
+    web.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to use it from your phone")
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument("--demo", action="store_true", help="explore with a made-up user")
+    web.add_argument("--open", action="store_true", help="open it in your browser")
+    web.add_argument("--model", default="claude-opus-5-5")
+    web.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
+    web.set_defaults(func=cmd_web)
 
     sub.add_parser("brief", help="today's brief").set_defaults(func=cmd_brief)
     sub.add_parser("week", help="weekly review").set_defaults(func=cmd_week)
