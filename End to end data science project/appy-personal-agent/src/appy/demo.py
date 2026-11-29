@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import timedelta
 
-from appy import followups, prefs
+from appy import followups, prefs, receipts
 from appy.clock import Clock, FixedClock
 from appy.connectors import mail
 from appy.demo_mail import ME, demo_messages
@@ -88,6 +88,7 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
     mail.store(conn, demo_messages(now), clock)
     prefs.set_value(conn, "my_email", ME)
     followups.scan_mail(conn, [ME], now)
+    receipts.scan(conn, now)
     followups.add_reminder(conn, "Renew the car registration", today + timedelta(hours=8), now)
 
 

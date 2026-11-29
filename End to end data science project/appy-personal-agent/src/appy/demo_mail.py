@@ -74,4 +74,39 @@ def demo_messages(now: datetime) -> list[MailMessage]:
             labels=("SENT",),
             headers={"message-id": "<tap@example.com>"},
         ),
+        MailMessage(
+            id="demo-6",
+            thread_id="t-6",
+            sender="Uber Eats <receipts@ubereats.example>",
+            to=(ME,),
+            subject="Your Friday order from Pho Saigon",
+            received_at=ago(40),
+            body="Thanks for ordering. Total: $34.60",
+            html=(
+                '<script type="application/ld+json">{"@context": "http://schema.org",'
+                ' "@type": "Order", "merchant": {"@type": "Organization", "name": "Uber Eats"},'
+                ' "price": "34.60", "priceCurrency": "USD"}</script><p>Thanks for ordering.</p>'
+            ),
+            labels=("CATEGORY_UPDATES",),
+        ),
+        MailMessage(
+            id="demo-7",
+            thread_id="t-7",
+            sender="Amazon <auto-confirm@amazon.example>",
+            to=(ME,),
+            subject="Your order of running shoes has shipped",
+            received_at=ago(52),
+            body="Order #113-4471\nSubtotal: $112.00\nTax: $9.24\nOrder Total: $121.24",
+            labels=("CATEGORY_UPDATES",),
+        ),
+        MailMessage(
+            id="demo-8",
+            thread_id="t-8",
+            sender="Spotify <no-reply@spotify.example>",
+            to=(ME,),
+            subject="Your receipt from Spotify",
+            received_at=ago(70),
+            body="Premium Individual. Amount paid: $11.99",
+            labels=("CATEGORY_UPDATES",),
+        ),
     ]
