@@ -40,4 +40,12 @@ CREATE TABLE IF NOT EXISTS draft_threads (
     message_id TEXT NOT NULL,
     thread_id  TEXT NOT NULL
 );
+
+-- Which local event came from which outside calendar (appy.connectors.calendar).
+CREATE TABLE IF NOT EXISTS event_sources (
+    event_id    INTEGER PRIMARY KEY REFERENCES events(id),
+    provider    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    UNIQUE (provider, external_id)
+);
 """
