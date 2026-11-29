@@ -68,6 +68,10 @@ chatting:
   keep things, contractions, and the sentences you always delete ("I hope this email
   finds you well"). Two examples make a habit, and the habits go into the agent's context
   so the next draft sounds more like you. `appy style` shows what it learned.
+- **Answers from your documents and notes**: a folder (an Obsidian vault works), Notion
+  pages shared with it, or Google Docs in Drive, copied locally and searched with the same
+  BM25 and synonyms as memory. `appy ask QUESTION` prints the best passages for free; in
+  chat the agent answers and names the document.
 - **Reviews your week** (`appy week`): what got done, what slipped, who you're still
   waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
   suggested priorities. Free, like the brief.
@@ -605,6 +609,7 @@ src/appy/
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
   weekly.py           the weekly review
+  knowledge.py        questions over your documents (connectors/docs.py: folder, Notion, Drive)
   style.py            your writing habits, learned from edits to drafts
   travel.py           trips from confirmation emails
   receipts.py         expenses from receipts;  structured.py reads schema.org email markup

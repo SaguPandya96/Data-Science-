@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from appy.connectors.calendar import CalendarBackend, GoogleCalendar
+from appy.connectors.docs import DocsBackend, DriveDocs, FolderDocs, NotionDocs
 from appy.connectors.google import GoogleAuth
 from appy.connectors.http import HttpClient, UrllibClient
 from appy.connectors.mail import (
@@ -41,6 +42,7 @@ class Services:
     mail: MailBackend | None = None
     mailer: Mailer = field(default_factory=lambda: OutboxMailer(default_outbox()))
     calendar: CalendarBackend | None = None
+    docs: list[DocsBackend] = field(default_factory=list)
 
     def status(self) -> list[Connection]:
         return [
@@ -58,6 +60,13 @@ class Services:
                 f"syncing {self.calendar.name} calendar"
                 if self.calendar
                 else "Appy's own calendar; set APPY_GOOGLE_CALENDAR=1 to sync Google's",
+            ),
+            Connection(
+                "Documents",
+                "on" if self.docs else "off",
+                ", ".join(d.name.replace("_", " ") for d in self.docs)
+                if self.docs
+                else "set APPY_DOCS_FOLDER, APPY_NOTION_TOKEN or APPY_GOOGLE_DRIVE=1",
             ),
         ]
 
@@ -98,4 +107,10 @@ def load_services(
         services.mailer = GmailMailer(auth, http)
     if auth and _truthy(setting("GOOGLE_CALENDAR")):
         services.calendar = GoogleCalendar(auth, http, setting("CALENDAR_ID", "primary"))
+    if setting("DOCS_FOLDER"):
+        services.docs.append(FolderDocs(setting("DOCS_FOLDER")))
+    if setting("NOTION_TOKEN"):
+        services.docs.append(NotionDocs(setting("NOTION_TOKEN"), http))
+    if auth and _truthy(setting("GOOGLE_DRIVE")):
+        services.docs.append(DriveDocs(auth, http))
     return services
