@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from appy.schema import FEATURE_SCHEMA
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories (
     id            INTEGER PRIMARY KEY,
@@ -121,4 +123,5 @@ def connect(path: str | Path = ":memory:") -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    conn.executescript(FEATURE_SCHEMA)
     return conn
