@@ -72,6 +72,10 @@ chatting:
   pages shared with it, or Google Docs in Drive, copied locally and searched with the same
   BM25 and synonyms as memory. `appy ask QUESTION` prints the best passages for free; in
   chat the agent answers and names the document.
+- **Reads Slack and sends Slack or WhatsApp messages you approve**: recent messages from
+  the channels you pick are searchable like mail, and every outgoing message is an
+  approval. Sending is off until you switch it on; until then approved messages are
+  written to the outbox.
 - **Reviews your week** (`appy week`): what got done, what slipped, who you're still
   waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
   suggested priorities. Free, like the brief.

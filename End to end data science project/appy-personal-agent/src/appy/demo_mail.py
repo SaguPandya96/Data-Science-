@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta
 
+from appy.connectors.chat import ChatMessage
 from appy.connectors.mail import MailMessage
 
 ME = "alex@example.com"
@@ -167,3 +168,40 @@ def _flight_markup(now: datetime) -> str:
             }
         )
     return f'<script type="application/ld+json">{json.dumps(legs)}</script>'
+
+
+def demo_chat(now: datetime) -> list[ChatMessage]:
+    """A little Slack history for the demo user."""
+
+    def ago(hours: float) -> datetime:
+        return now - timedelta(hours=hours)
+
+    return [
+        ChatMessage(
+            "C0DATA01:1",
+            "slack",
+            "C0DATA01",
+            "data-team",
+            "Priya Raman",
+            "Board deck is due tonight. Alex, can you drop the churn chart in the deck folder?",
+            ago(1.5),
+        ),
+        ChatMessage(
+            "C0DATA01:2",
+            "slack",
+            "C0DATA01",
+            "data-team",
+            "Jordan Lee",
+            "Retention dashboard looks great, thanks for the walkthrough!",
+            ago(26),
+        ),
+        ChatMessage(
+            "D0SAM001:1",
+            "slack",
+            "D0SAM001",
+            "direct message",
+            "Sam",
+            "Thai place on Saturday at 7? I'll book if you're in.",
+            ago(4),
+        ),
+    ]

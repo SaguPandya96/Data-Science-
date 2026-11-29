@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from appy.connectors.calendar import CalendarBackend, GoogleCalendar
+from appy.connectors.chat import ChatReader, ChatSender, FakeChat, OutboxChat, Slack, WhatsApp
 from appy.connectors.docs import DocsBackend, DriveDocs, FolderDocs, NotionDocs
 from appy.connectors.google import GoogleAuth
 from appy.connectors.http import HttpClient, UrllibClient
@@ -43,6 +44,14 @@ class Services:
     mailer: Mailer = field(default_factory=lambda: OutboxMailer(default_outbox()))
     calendar: CalendarBackend | None = None
     docs: list[DocsBackend] = field(default_factory=list)
+    chat: ChatReader | None = None
+    # Where approved chat messages go, per platform. The outbox unless sending is on.
+    chat_senders: dict[str, ChatSender] = field(
+        default_factory=lambda: {
+            "slack": OutboxChat(default_outbox(), "slack"),
+            "whatsapp": OutboxChat(default_outbox(), "whatsapp"),
+        }
+    )
 
     def status(self) -> list[Connection]:
         return [
@@ -67,6 +76,25 @@ class Services:
                 ", ".join(d.name.replace("_", " ") for d in self.docs)
                 if self.docs
                 else "set APPY_DOCS_FOLDER, APPY_NOTION_TOKEN or APPY_GOOGLE_DRIVE=1",
+            ),
+            Connection(
+                "Slack",
+                "fake"
+                if self.chat and self.chat.name == "fake"
+                else ("on" if self.chat else "off"),
+                ("reading; " if self.chat else "set APPY_SLACK_TOKEN to read; ")
+                + (
+                    "approved messages are sent"
+                    if self.chat_senders["slack"].name == "slack"
+                    else "approved messages go to the outbox"
+                ),
+            ),
+            Connection(
+                "WhatsApp",
+                "on" if self.chat_senders["whatsapp"].name == "whatsapp" else "off",
+                "approved messages are sent through the Cloud API"
+                if self.chat_senders["whatsapp"].name == "whatsapp"
+                else "approved messages go to the outbox; see docs/CONNECTORS.md to send",
             ),
         ]
 
@@ -97,7 +125,9 @@ def load_services(
 ) -> Services:
     http = http_factory()
     auth = google_auth(http)
-    services = Services(mailer=OutboxMailer(outbox or setting("OUTBOX", str(default_outbox()))))
+    folder = outbox or setting("OUTBOX", str(default_outbox()))
+    services = Services(mailer=OutboxMailer(folder))
+    services.chat_senders = {p: OutboxChat(folder, p) for p in ("slack", "whatsapp")}
     fake = setting("MAIL_FAKE")
     if fake:
         services.mail = FakeMailbox.from_file(fake)
@@ -113,4 +143,19 @@ def load_services(
         services.docs.append(NotionDocs(setting("NOTION_TOKEN"), http))
     if auth and _truthy(setting("GOOGLE_DRIVE")):
         services.docs.append(DriveDocs(auth, http))
+    if setting("CHAT_FAKE"):
+        services.chat = FakeChat.from_file(setting("CHAT_FAKE"))
+    elif setting("SLACK_TOKEN"):
+        slack = Slack(setting("SLACK_TOKEN"), http, setting("SLACK_CHANNELS").split(","))
+        services.chat = slack
+        if _truthy(setting("SLACK_SEND")):
+            services.chat_senders["slack"] = slack
+    if (
+        setting("WHATSAPP_TOKEN")
+        and setting("WHATSAPP_PHONE_ID")
+        and _truthy(setting("WHATSAPP_SEND"))
+    ):
+        services.chat_senders["whatsapp"] = WhatsApp(
+            setting("WHATSAPP_TOKEN"), setting("WHATSAPP_PHONE_ID"), http
+        )
     return services

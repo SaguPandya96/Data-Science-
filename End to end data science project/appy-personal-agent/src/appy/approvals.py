@@ -19,6 +19,7 @@ from typing import Any
 
 from appy.clock import Clock
 from appy.connectors import Services
+from appy.connectors.chat import OutboxChat
 from appy.connectors.mail import OutboxMailer
 from appy.tools.registry import ToolContext, ToolError
 
@@ -153,7 +154,10 @@ def approve(
     if services is None:
         if outbox is None:
             raise ValueError("say where approved email goes: pass outbox or services")
-        services = Services(mailer=OutboxMailer(outbox))
+        services = Services(
+            mailer=OutboxMailer(outbox),
+            chat_senders={p: OutboxChat(outbox, p) for p in ("slack", "whatsapp")},
+        )
     result = handler.execute(conn, approval.payload, services, clock)
     with conn:
         conn.execute(
