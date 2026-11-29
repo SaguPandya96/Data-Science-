@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from appy.connectors.calendar import CalendarBackend, GoogleCalendar
 from appy.connectors.google import GoogleAuth
 from appy.connectors.http import HttpClient, UrllibClient
 from appy.connectors.mail import (
@@ -39,6 +40,7 @@ class Services:
 
     mail: MailBackend | None = None
     mailer: Mailer = field(default_factory=lambda: OutboxMailer(default_outbox()))
+    calendar: CalendarBackend | None = None
 
     def status(self) -> list[Connection]:
         return [
@@ -49,6 +51,13 @@ class Services:
                 "through Gmail"
                 if self.mailer.name == "gmail"
                 else f"written to {getattr(self.mailer, 'folder', 'a folder')} as .eml files",
+            ),
+            Connection(
+                "Calendar",
+                "on" if self.calendar else "off",
+                f"syncing {self.calendar.name} calendar"
+                if self.calendar
+                else "Appy's own calendar; set APPY_GOOGLE_CALENDAR=1 to sync Google's",
             ),
         ]
 
@@ -87,4 +96,6 @@ def load_services(
         services.mail = GmailBackend(auth, http)
     if auth and _truthy(setting("GMAIL")) and _truthy(setting("GMAIL_SEND")):
         services.mailer = GmailMailer(auth, http)
+    if auth and _truthy(setting("GOOGLE_CALENDAR")):
+        services.calendar = GoogleCalendar(auth, http, setting("CALENDAR_ID", "primary"))
     return services

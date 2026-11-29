@@ -39,6 +39,9 @@ chatting:
   replies in the original thread, and sends the ones you approve. Until you turn sending
   on, approved email is only written to a local outbox. See
   [docs/CONNECTORS.md](docs/CONNECTORS.md).
+- **Finds meeting times**: syncs Google Calendar, suggests two or three good slots (inside
+  your working hours, with a buffer, on lighter days), and sends an invite only after you
+  approve it.
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.

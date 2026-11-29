@@ -11,6 +11,9 @@ appy demo                 load a made-up user to explore
 appy connections          which outside services are on (Gmail, Calendar...)
 appy connect google       sign in to Google once and print the refresh token
 appy mail-sync            copy recent mail into Appy;  appy inbox  lists it
+appy calendar-sync        copy Google Calendar into Appy
+appy slots [MINUTES]      suggest good meeting times
+appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
 appy eval-live --yes      end-to-end benchmark with Claude (costs money)
 """
@@ -181,6 +184,63 @@ def cmd_inbox(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_calendar_sync(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from appy.connectors import load_services
+    from appy.connectors.calendar import sync
+
+    services = load_services()
+    if services.calendar is None:
+        print("No outside calendar is connected. See `appy connections`.", file=sys.stderr)
+        return 1
+    now = SystemClock().now()
+    counts = sync(
+        connect(args.db),
+        services.calendar,
+        now - timedelta(days=1),
+        now + timedelta(days=args.days),
+    )
+    print(f"{counts['added']} added, {counts['updated']} updated, {counts['removed']} removed.")
+    return 0
+
+
+def cmd_slots(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from appy import prefs
+    from appy.scheduling import suggest_slots
+
+    conn = connect(args.db)
+    slots = suggest_slots(
+        conn,
+        SystemClock().now(),
+        timedelta(minutes=args.minutes),
+        days=args.days,
+        work_start=prefs.get_int(conn, "work_start_hour"),
+        work_end=prefs.get_int(conn, "work_end_hour"),
+        buffer=timedelta(minutes=prefs.get_int(conn, "meeting_buffer_minutes")),
+    )
+    if not slots:
+        print("No free time that fits in the next few days.")
+    for slot in slots:
+        print(f"{slot.start:%a %b %d  %H:%M}-{slot.end:%H:%M}   {slot.reason}")
+    return 0
+
+
+def cmd_set(args: argparse.Namespace) -> int:
+    from appy import prefs
+
+    conn = connect(args.db)
+    if args.key is None:
+        for key, value in prefs.all_values(conn).items():
+            print(f"{key} = {value}")
+        return 0
+    prefs.set_value(conn, args.key, args.value or "")
+    print(f"{args.key} = {prefs.get(conn, args.key)}")
+    return 0
+
+
 def cmd_connect(args: argparse.Namespace) -> int:
     from appy.connectors.google_login import sign_in
 
@@ -323,6 +383,17 @@ def build_parser() -> argparse.ArgumentParser:
     inbox.add_argument("--query", default="")
     inbox.add_argument("--limit", type=int, default=20)
     inbox.set_defaults(func=cmd_inbox)
+    cal_sync = sub.add_parser("calendar-sync", help="copy Google Calendar into Appy")
+    cal_sync.add_argument("--days", type=int, default=14)
+    cal_sync.set_defaults(func=cmd_calendar_sync)
+    slots = sub.add_parser("slots", help="suggest meeting times")
+    slots.add_argument("minutes", type=int, nargs="?", default=30)
+    slots.add_argument("--days", type=int, default=5)
+    slots.set_defaults(func=cmd_slots)
+    set_cmd = sub.add_parser("set", help="show or change a preference (work hours...)")
+    set_cmd.add_argument("key", nargs="?")
+    set_cmd.add_argument("value", nargs="?")
+    set_cmd.set_defaults(func=cmd_set)
 
     config = str(ROOT / "configs" / "eval.toml")
     evaluate = sub.add_parser("eval", help="offline memory benchmark")

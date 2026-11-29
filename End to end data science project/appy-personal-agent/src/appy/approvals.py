@@ -56,8 +56,15 @@ def register_action(name: str, action: Action) -> None:
     ACTIONS[name] = action
 
 
+def _handler(action: str) -> Action | None:
+    # Feature modules register their actions when imported; the catalog imports them all.
+    import appy.tools.catalog  # noqa: F401
+
+    return ACTIONS.get(action)
+
+
 def request_approval(ctx: ToolContext, action: str, payload: dict[str, Any]) -> int:
-    handler = ACTIONS.get(action)
+    handler = _handler(action)
     if handler is None:
         raise ToolError(f"no approval flow for {action}")
     summary = handler.describe(ctx.conn, payload)
@@ -140,7 +147,7 @@ def approve(
     approval = get(conn, approval_id)
     if approval.status != "pending":
         raise ValueError(f"approval {approval_id} is already {approval.status}")
-    handler = ACTIONS.get(approval.action)
+    handler = _handler(approval.action)
     if handler is None:
         raise ValueError(f"cannot execute {approval.action}")
     if services is None:

@@ -14,8 +14,9 @@ file that git ignores. `appy connections` shows what is on.
 | Gmail (read) | Google keys + `APPY_GMAIL=1` | sync and search your mail |
 | Gmail (send) | the above + `APPY_GMAIL_SEND=1` | send the emails you approve |
 | Sample mailbox | `APPY_MAIL_FAKE=path/to/mail.json` | try the mail features without an account |
+| Google Calendar | Google keys + `APPY_GOOGLE_CALENDAR=1` | sync events, send the invites you approve |
 
-## Google (Gmail, and later Calendar and Drive)
+## Google (Gmail, Calendar and Drive)
 
 Appy signs in with an OAuth client that you own, so your mail is never shared with anyone
 else's app.
@@ -50,6 +51,27 @@ else's app.
 Without `APPY_GMAIL_SEND`, approved emails are still written to `~/.appy/outbox` as .eml
 files and nothing is sent. Replies drafted with `reply_to_message_id` go out in the
 original thread, with the `In-Reply-To` and `References` headers set.
+
+### Google Calendar
+
+Sign in with the calendar scope (`appy connect google --services gmail,calendar`), then:
+
+```bash
+export APPY_GOOGLE_CALENDAR=1
+export APPY_CALENDAR_ID=primary     # or another calendar's ID from its settings page
+appy calendar-sync --days 14        # copies events into Appy's calendar
+appy slots 30                       # suggests good times for a 30-minute meeting
+```
+
+Appy's own calendar stays the one its tools read, so conflict checks and free-time search
+work the same with or without Google. A sync also removes events you deleted in Google.
+Meetings with guests are created only through an approval (`calendar_invite`). Without
+Google, an approved invite is added to Appy's calendar and written to the outbox as an
+.ics file you can attach to an email yourself.
+
+Suggestions use your working hours and a buffer around other meetings:
+`appy set work_start_hour 10`, `appy set work_end_hour 18`,
+`appy set meeting_buffer_minutes 15`.
 
 To disconnect, remove Appy at <https://myaccount.google.com/permissions> and unset the
 variables.
