@@ -7,8 +7,8 @@ from datetime import timedelta
 
 from appy import followups, prefs, receipts, travel
 from appy.clock import Clock, FixedClock
-from appy.connectors import mail
-from appy.demo_mail import ME, demo_messages
+from appy.connectors import chat, mail
+from appy.demo_mail import ME, demo_chat, demo_messages
 from appy.memory.store import MemoryStore
 from appy.tools.catalog import all_tools
 from appy.tools.registry import Toolbox, ToolContext
@@ -102,6 +102,7 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
     followups.scan_mail(conn, [ME], now)
     receipts.scan(conn, now)
     travel.scan(conn, now)
+    chat.store(conn, demo_chat(now), clock)
     followups.add_reminder(conn, "Renew the car registration", today + timedelta(hours=8), now)
 
 

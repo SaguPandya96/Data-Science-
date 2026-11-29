@@ -145,4 +145,18 @@ CREATE TABLE IF NOT EXISTS doc_chunks (
     synced_at TEXT NOT NULL,
     UNIQUE (source, doc_id, chunk)
 );
+
+-- Recent chat messages (Slack) from the channels the user picked.
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id           TEXT PRIMARY KEY,
+    platform     TEXT NOT NULL,
+    channel      TEXT NOT NULL,
+    channel_name TEXT NOT NULL,
+    sender       TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    sent_at      TEXT NOT NULL,
+    thread       TEXT,
+    synced_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_sent ON chat_messages(sent_at);
 """

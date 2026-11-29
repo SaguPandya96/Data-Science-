@@ -23,6 +23,7 @@ appy edit-draft ID        change a draft before approving it (Appy learns your s
 appy style                what Appy has learned about how you write
 appy docs-sync            copy your documents (folder, Notion, Drive) into Appy
 appy ask QUESTION         the passages of your documents and notes that answer it
+appy chat-sync            copy recent Slack messages into Appy;  appy chats  lists them
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -149,6 +150,11 @@ def cmd_approve(args: argparse.Namespace) -> int:
         ).fetchone()
         if draft is not None:
             print(f"To: {draft['to_addr']}\nSubject: {draft['subject']}\n\n{draft['body']}\n")
+    elif item.action == "chat_send":
+        from appy.tools.chat_tools import NAMES
+
+        platform = NAMES.get(str(item.payload.get("platform")), "Chat")
+        print(f"{platform} message to {item.payload.get('to')}:\n\n{item.payload.get('text')}\n")
     # The full email is shown above before anything goes out, so the yes is to what was read.
     if not args.yes and not _confirm(f"Send #{item.id} ({item.summary})? [y/N] "):
         print(f"Not sent. #{item.id} is still waiting; `appy reject {item.id}` to drop it.")
@@ -157,8 +163,11 @@ def cmd_approve(args: argparse.Namespace) -> int:
 
     services = load_services(outbox=args.outbox)
     done = approvals.approve(conn, args.id, SystemClock(), services=services)
-    where = "Sent through Gmail" if services.mailer.name == "gmail" else "Written to"
-    print(f"Approved #{done.id}. {where} {done.result}")
+    if item.action == "email_send":
+        where = "Sent through Gmail" if services.mailer.name == "gmail" else "Written to"
+        print(f"Approved #{done.id}. {where} {done.result}")
+    else:
+        print(f"Approved #{done.id}: {done.result}")
     return 0
 
 
@@ -454,6 +463,36 @@ def cmd_ask(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_chat_sync(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from appy.connectors import load_services
+    from appy.connectors.chat import store
+
+    services = load_services()
+    if services.chat is None:
+        print("Slack is not connected. See `appy connections`.", file=sys.stderr)
+        return 1
+    clock = SystemClock()
+    found = services.chat.recent(clock.now() - timedelta(hours=args.hours))
+    print(f"{store(connect(args.db), found, clock)} new messages from {services.chat.name}.")
+    return 0
+
+
+def cmd_chats(args: argparse.Namespace) -> int:
+    from appy.connectors.chat import cached
+
+    found = cached(connect(args.db), args.query, limit=args.limit)
+    if not found:
+        print("No synced chat messages. Run `appy chat-sync` first.")
+    for m in found:
+        where = f"#{m.channel_name}" if m.channel_name != "direct message" else "DM"
+        print(
+            f"{m.sent_at:%b %d %H:%M}  {where:<16} {m.sender[:20]:<20} {m.text[:70]}  [{m.channel}]"
+        )
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -681,6 +720,13 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("question", nargs="+")
     ask.add_argument("-k", type=int, default=3)
     ask.set_defaults(func=cmd_ask)
+    chat_sync = sub.add_parser("chat-sync", help="copy recent Slack messages into Appy")
+    chat_sync.add_argument("--hours", type=int, default=48)
+    chat_sync.set_defaults(func=cmd_chat_sync)
+    chats = sub.add_parser("chats", help="synced Slack messages, newest first")
+    chats.add_argument("--query", default="")
+    chats.add_argument("--limit", type=int, default=20)
+    chats.set_defaults(func=cmd_chats)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)
