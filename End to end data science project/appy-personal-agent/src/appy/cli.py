@@ -13,6 +13,9 @@ appy connect google       sign in to Google once and print the refresh token
 appy mail-sync            copy recent mail into Appy;  appy inbox  lists it
 appy calendar-sync        copy Google Calendar into Appy
 appy slots [MINUTES]      suggest good meeting times
+appy commitments          what you owe people and what you wait on;  appy done ID
+appy remind TEXT WHEN     set a reminder ("friday 3pm");  appy nudges  shows what's due
+appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
 appy eval-live --yes      end-to-end benchmark with Claude (costs money)
@@ -241,6 +244,69 @@ def cmd_set(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_commitments(args: argparse.Namespace) -> int:
+    from appy import followups
+
+    items = followups.open_commitments(connect(args.db))
+    if not items:
+        print("Nothing open. `appy scan-mail` finds promises and asks in your mail.")
+    for c in items:
+        side = "you owe" if c.direction == "i_owe" else "waiting on"
+        due = f"  due {c.due:%a %b %d %H:%M}" if c.due else ""
+        print(f"#{c.id:<3} {side:<10} {c.person}: {c.what[:70]}{due}")
+    return 0
+
+
+def cmd_done(args: argparse.Namespace) -> int:
+    from appy import followups
+
+    status = "dropped" if args.drop else "done"
+    followups.resolve(connect(args.db), args.id, SystemClock().now(), status)
+    print(f"#{args.id} {status}.")
+    return 0
+
+
+def cmd_remind(args: argparse.Namespace) -> int:
+    from appy import followups
+    from appy.dates import parse_due
+
+    now = SystemClock().now()
+    when = parse_due(args.when, now)
+    if when is None:
+        from datetime import datetime
+
+        when = datetime.fromisoformat(args.when)
+    reminder = followups.add_reminder(connect(args.db), args.text, when, now)
+    print(f"Reminder #{reminder} for {when:%a %b %d %H:%M}.")
+    return 0
+
+
+def cmd_nudges(args: argparse.Namespace) -> int:
+    from appy import followups
+
+    items = followups.nudges(connect(args.db), SystemClock().now())
+    if not items:
+        print("Nothing needs a nudge.")
+    for n in items:
+        print(f"{n.kind:<9} {n.text}")
+    return 0
+
+
+def cmd_scan_mail(args: argparse.Namespace) -> int:
+    from datetime import timedelta
+
+    from appy import followups, prefs
+
+    conn = connect(args.db)
+    me = [a.strip() for a in prefs.get(conn, "my_email").split(",") if a.strip()]
+    if not me:
+        print("Tip: `appy set my_email you@example.com` so only mail to you counts.")
+    now = SystemClock().now()
+    added = followups.scan_mail(conn, me, now, since=now - timedelta(days=args.days))
+    print(f"{added} new commitments found.")
+    return 0
+
+
 def cmd_connect(args: argparse.Namespace) -> int:
     from appy.connectors.google_login import sign_in
 
@@ -390,6 +456,21 @@ def build_parser() -> argparse.ArgumentParser:
     slots.add_argument("minutes", type=int, nargs="?", default=30)
     slots.add_argument("--days", type=int, default=5)
     slots.set_defaults(func=cmd_slots)
+    sub.add_parser("commitments", help="what you owe and wait on").set_defaults(
+        func=cmd_commitments
+    )
+    done = sub.add_parser("done", help="close a commitment")
+    done.add_argument("id", type=int)
+    done.add_argument("--drop", action="store_true", help="it no longer matters")
+    done.set_defaults(func=cmd_done)
+    remind = sub.add_parser("remind", help="set a reminder")
+    remind.add_argument("text")
+    remind.add_argument("when", help='"friday 3pm", "tomorrow", or 2026-10-02T09:00')
+    remind.set_defaults(func=cmd_remind)
+    sub.add_parser("nudges", help="what needs a nudge now").set_defaults(func=cmd_nudges)
+    scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
+    scan.add_argument("--days", type=int, default=14)
+    scan.set_defaults(func=cmd_scan_mail)
     set_cmd = sub.add_parser("set", help="show or change a preference (work hours...)")
     set_cmd.add_argument("key", nargs="?")
     set_cmd.add_argument("value", nargs="?")

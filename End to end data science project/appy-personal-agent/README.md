@@ -42,6 +42,11 @@ chatting:
 - **Finds meeting times**: syncs Google Calendar, suggests two or three good slots (inside
   your working hours, with a buffer, on lighter days), and sends an invite only after you
   approve it.
+- **Keeps track of what you owe people**: finds asks and promises in your mail ("could
+  you send the numbers by 3pm today?", "I'll send it tomorrow"), reads the deadline out
+  of the sentence, closes each one when the thread gets a reply, and nudges you about
+  what's overdue, due soon, or still unanswered after three days. Reminders work the
+  same way (`appy remind "renew the car registration" "friday 9am"`).
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.
@@ -577,6 +582,8 @@ src/appy/
   tools/              tool registry (risk levels, validation, audit) and built-in tools
   approvals.py        the queue outward actions go through
   briefing.py         the daily brief
+  followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
+  scheduling.py       meeting-time suggestions;  prefs.py  working hours and other settings
   evaluation/         synthetic users, benchmark rounds, report tables, live check
   settings.py         environment settings and default folders (reads the old Keel names too)
   connectors/         Gmail and other outside services, each with a fake for tests

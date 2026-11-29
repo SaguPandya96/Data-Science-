@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from appy import approvals
+from appy import approvals, followups
 from appy.tools.builtin import goal_overview
 from appy.tools.registry import ToolContext
 
@@ -29,6 +29,7 @@ class Brief:
     milestones_soon: list[dict[str, Any]] = field(default_factory=list)
     stale_goals: list[dict[str, Any]] = field(default_factory=list)
     pending_approvals: list[approvals.Approval] = field(default_factory=list)
+    nudges: list[followups.Nudge] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -40,6 +41,7 @@ class Brief:
                 self.milestones_soon,
                 self.stale_goals,
                 self.pending_approvals,
+                self.nudges,
             )
         )
 
@@ -69,6 +71,13 @@ class Brief:
         if self.stale_goals:
             lines.append(f"\nNo check-in for {STALE_GOAL_DAYS}+ days:")
             lines += [f"  #{g['id']} {g['title']}" for g in self.stale_goals]
+        if self.nudges:
+            lines.append("\nPeople and promises:")
+            lines += [
+                f"  {n.text}"
+                + (f" (due {n.due:%a %H:%M})" if n.due and n.kind != "follow_up" else "")
+                for n in self.nudges
+            ]
         if self.pending_approvals:
             lines.append("\nWaiting for your approval:")
             lines += [f"  #{a.id} {a.summary}" for a in self.pending_approvals]
@@ -111,4 +120,5 @@ def build_brief(ctx: ToolContext) -> Brief:
             brief.stale_goals.append(goal)
 
     brief.pending_approvals = approvals.pending(ctx.conn)
+    brief.nudges = followups.nudges(ctx.conn, now)
     return brief

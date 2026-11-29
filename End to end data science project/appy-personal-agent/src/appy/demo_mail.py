@@ -60,4 +60,18 @@ def demo_messages(now: datetime) -> list[MailMessage]:
             ),
             headers={"message-id": "<dash@brightline.example>"},
         ),
+        MailMessage(
+            id="demo-5",
+            thread_id="t-5",
+            sender=f"Alex <{ME}>",
+            to=("Dana Okafor <dana@lakeview-rentals.example>",),
+            subject="Kitchen tap",
+            received_at=ago(4 * 24),
+            body=(
+                "Hi Dana,\n\nThe kitchen tap is still dripping. Could you let me know when "
+                "the plumber can come by?\n\nThanks,\nAlex"
+            ),
+            labels=("SENT",),
+            headers={"message-id": "<tap@example.com>"},
+        ),
     ]
