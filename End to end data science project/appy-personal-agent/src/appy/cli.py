@@ -8,6 +8,9 @@ appy approvals            actions waiting for you
 appy approve ID [--yes]   show the action, then ask before carrying it out
 appy reject ID            drop a pending action
 appy demo                 load a made-up user to explore
+appy connections          which outside services are on (Gmail, Calendar...)
+appy connect google       sign in to Google once and print the refresh token
+appy mail-sync            copy recent mail into Appy;  appy inbox  lists it
 appy eval                 run the offline memory benchmark
 appy eval-live --yes      end-to-end benchmark with Claude (costs money)
 """
@@ -136,9 +139,52 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if not args.yes and not _confirm(f"Send #{item.id} ({item.summary})? [y/N] "):
         print(f"Not sent. #{item.id} is still waiting; `appy reject {item.id}` to drop it.")
         return 1
-    done = approvals.approve(conn, args.id, SystemClock(), Path(args.outbox))
-    print(f"Approved #{done.id}. Written to {done.result}")
+    from appy.connectors import load_services
+
+    services = load_services(outbox=args.outbox)
+    done = approvals.approve(conn, args.id, SystemClock(), services=services)
+    where = "Sent through Gmail" if services.mailer.name == "gmail" else "Written to"
+    print(f"Approved #{done.id}. {where} {done.result}")
     return 0
+
+
+def cmd_connections(args: argparse.Namespace) -> int:
+    from appy.connectors import load_services
+
+    for item in load_services().status():
+        print(f"{item.status:>4}  {item.name}: {item.detail}")
+    print("\nSetup for each one: docs/CONNECTORS.md")
+    return 0
+
+
+def cmd_mail_sync(args: argparse.Namespace) -> int:
+    from appy.connectors import load_services
+    from appy.connectors.mail import sync
+
+    services = load_services()
+    if services.mail is None:
+        print("Mail is not connected. See `appy connections`.", file=sys.stderr)
+        return 1
+    added = sync(connect(args.db), services.mail, SystemClock(), args.query, args.limit)
+    print(f"{added} new messages from {services.mail.name}.")
+    return 0
+
+
+def cmd_inbox(args: argparse.Namespace) -> int:
+    from appy.connectors.mail import cached
+
+    messages = cached(connect(args.db), query=args.query, direction="in", limit=args.limit)
+    if not messages:
+        print("No synced mail. Run `appy mail-sync` first.")
+    for m in messages:
+        print(f"{m.received_at:%b %d %H:%M}  {m.sender[:32]:<32}  {m.subject[:60]}  [{m.id}]")
+    return 0
+
+
+def cmd_connect(args: argparse.Namespace) -> int:
+    from appy.connectors.google_login import sign_in
+
+    return sign_in(args.services.split(","))
 
 
 def _confirm(prompt: str) -> bool:
@@ -259,6 +305,24 @@ def build_parser() -> argparse.ArgumentParser:
     reject.set_defaults(func=cmd_reject)
 
     sub.add_parser("demo", help="load a made-up user").set_defaults(func=cmd_demo)
+
+    sub.add_parser("connections", help="which outside services are on").set_defaults(
+        func=cmd_connections
+    )
+    connect_cmd = sub.add_parser("connect", help="sign in to Google once, for a refresh token")
+    connect_cmd.add_argument("provider", choices=["google"])
+    connect_cmd.add_argument(
+        "--services", default="gmail,calendar,drive", help="comma-separated: gmail,calendar,drive"
+    )
+    connect_cmd.set_defaults(func=cmd_connect)
+    mail_sync = sub.add_parser("mail-sync", help="copy recent mail into Appy")
+    mail_sync.add_argument("--query", default="newer_than:14d", help="a Gmail search")
+    mail_sync.add_argument("--limit", type=int, default=200)
+    mail_sync.set_defaults(func=cmd_mail_sync)
+    inbox = sub.add_parser("inbox", help="synced mail, newest first")
+    inbox.add_argument("--query", default="")
+    inbox.add_argument("--limit", type=int, default=20)
+    inbox.set_defaults(func=cmd_inbox)
 
     config = str(ROOT / "configs" / "eval.toml")
     evaluate = sub.add_parser("eval", help="offline memory benchmark")

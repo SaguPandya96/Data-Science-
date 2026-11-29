@@ -386,7 +386,19 @@ def _email_draft(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                 ctx.clock.now().isoformat(),
             ),
         )
-    return {"draft_id": cursor.lastrowid, "status": "draft"}
+        draft_id = int(cursor.lastrowid or 0)
+        reply_to = args.get("reply_to_message_id")
+        if reply_to:
+            original = ctx.conn.execute(
+                "SELECT thread_id FROM mail_messages WHERE id = ?", (str(reply_to),)
+            ).fetchone()
+            if original is None:
+                raise ToolError(f"no synced message {reply_to} to reply to")
+            ctx.conn.execute(
+                "INSERT INTO draft_threads (draft_id, message_id, thread_id) VALUES (?, ?, ?)",
+                (draft_id, str(reply_to), original["thread_id"]),
+            )
+    return {"draft_id": draft_id, "status": "draft"}
 
 
 def _email_send(ctx: ToolContext, args: dict[str, Any]) -> None:
@@ -572,8 +584,14 @@ def builtin_tools() -> list[Tool]:
         ),
         Tool(
             "email_draft",
-            "Write an email draft. Drafts are only saved, never sent.",
-            {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
+            "Write an email draft. Drafts are only saved, never sent. To answer a synced "
+            "message, pass its id as reply_to_message_id so the reply stays in its thread.",
+            {
+                "to": {"type": "string"},
+                "subject": {"type": "string"},
+                "body": {"type": "string"},
+                "reply_to_message_id": {"type": "string"},
+            },
             ("to", "subject", "body"),
             "write",
             _email_draft,

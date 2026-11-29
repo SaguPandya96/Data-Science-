@@ -6,8 +6,10 @@ import sqlite3
 from datetime import timedelta
 
 from appy.clock import Clock, FixedClock
+from appy.connectors import mail
+from appy.demo_mail import demo_messages
 from appy.memory.store import MemoryStore
-from appy.tools.builtin import builtin_tools
+from appy.tools.catalog import all_tools
 from appy.tools.registry import Toolbox, ToolContext
 
 
@@ -38,7 +40,7 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
 
     ctx = ToolContext(conn, clock, MemoryStore(conn, clock), "demo")
     tools = Toolbox(ctx)
-    for tool in builtin_tools():
+    for tool in all_tools():
         tools.register(tool)
 
     def call(name: str, **args: object) -> None:
@@ -82,6 +84,7 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
     call("email_send", draft_id=1)
     conn.execute("UPDATE goals SET created_at = ?", ((now - timedelta(days=10)).isoformat(),))
     conn.commit()
+    mail.store(conn, demo_messages(now), clock)
 
 
 def is_empty(conn: sqlite3.Connection) -> bool:

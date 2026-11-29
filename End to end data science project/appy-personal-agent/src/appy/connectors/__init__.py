@@ -1,0 +1,90 @@
+"""The outside services Appy can use, chosen from the environment.
+
+Every connector is off until its settings are present, and the defaults keep everything on
+the machine: mail is read from nothing and approved email is written to the outbox folder.
+``load_services`` reads the settings once; ``connection_status`` reports what is on, for
+``appy connections`` and the web app. Each setting is ``APPY_<NAME>`` (the old ``KEEL_<NAME>``
+also works); docs/CONNECTORS.md lists them all and how to get each key.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from appy.connectors.google import GoogleAuth
+from appy.connectors.http import HttpClient, UrllibClient
+from appy.connectors.mail import (
+    FakeMailbox,
+    GmailBackend,
+    GmailMailer,
+    MailBackend,
+    Mailer,
+    OutboxMailer,
+)
+from appy.settings import default_outbox, setting
+
+
+@dataclass(frozen=True)
+class Connection:
+    name: str
+    status: str  # "on", "off" or "fake"
+    detail: str
+
+
+@dataclass
+class Services:
+    """What the tools and the approval queue may reach. All optional."""
+
+    mail: MailBackend | None = None
+    mailer: Mailer = field(default_factory=lambda: OutboxMailer(default_outbox()))
+
+    def status(self) -> list[Connection]:
+        return [
+            _mail_status(self.mail),
+            Connection(
+                "Sending approved email",
+                "on" if self.mailer.name == "gmail" else "off",
+                "through Gmail"
+                if self.mailer.name == "gmail"
+                else f"written to {getattr(self.mailer, 'folder', 'a folder')} as .eml files",
+            ),
+        ]
+
+
+def _mail_status(mail: MailBackend | None) -> Connection:
+    if mail is None:
+        return Connection("Mail", "off", "set APPY_GMAIL=1 and the Google keys to read Gmail")
+    if mail.name == "fake":
+        return Connection("Mail", "fake", "reading a sample mailbox file")
+    return Connection("Mail", "on", "reading Gmail")
+
+
+def _truthy(value: str) -> bool:
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def google_auth(http: HttpClient) -> GoogleAuth | None:
+    client_id = setting("GOOGLE_CLIENT_ID")
+    secret = setting("GOOGLE_CLIENT_SECRET")
+    refresh = setting("GOOGLE_REFRESH_TOKEN")
+    if not (client_id and secret and refresh):
+        return None
+    return GoogleAuth(client_id, secret, refresh, http)
+
+
+def load_services(
+    *, outbox: str | Path | None = None, http_factory: Callable[[], HttpClient] = UrllibClient
+) -> Services:
+    http = http_factory()
+    auth = google_auth(http)
+    services = Services(mailer=OutboxMailer(outbox or setting("OUTBOX", str(default_outbox()))))
+    fake = setting("MAIL_FAKE")
+    if fake:
+        services.mail = FakeMailbox.from_file(fake)
+    elif auth and _truthy(setting("GMAIL")):
+        services.mail = GmailBackend(auth, http)
+    if auth and _truthy(setting("GMAIL")) and _truthy(setting("GMAIL_SEND")):
+        services.mailer = GmailMailer(auth, http)
+    return services
