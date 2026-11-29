@@ -2,6 +2,7 @@
 
 appy chat                 talk to Appy (needs an Anthropic API key)
 appy brief                today's agenda, due tasks, stale goals, pending approvals
+appy week                 weekly review: done, slipped, goals, next week, priorities
 appy memories [--all]     what Appy remembers (--all includes retired values)
 appy forget ID            delete a memory
 appy approvals            actions waiting for you
@@ -308,6 +309,13 @@ def cmd_scan_mail(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_week(args: argparse.Namespace) -> int:
+    from appy.weekly import build_review
+
+    print(build_review(connect(args.db), SystemClock().now()).render())
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -446,6 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat.set_defaults(func=cmd_chat)
 
     sub.add_parser("brief", help="today's brief").set_defaults(func=cmd_brief)
+    sub.add_parser("week", help="weekly review").set_defaults(func=cmd_week)
 
     memories = sub.add_parser("memories", help="list memories")
     memories.add_argument("--all", action="store_true", help="include replaced and forgotten")

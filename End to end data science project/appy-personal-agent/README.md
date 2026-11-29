@@ -55,6 +55,9 @@ chatting:
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.
+- **Reviews your week** (`appy week`): what got done, what slipped, who you're still
+  waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
+  suggested priorities. Free, like the brief.
 - **Asks before acting on your behalf.** Anything that reaches another person, such as
   sending an email, becomes a pending approval. The agent can't approve its own requests.
   Every tool call is written to an audit log.
@@ -588,6 +591,7 @@ src/appy/
   approvals.py        the queue outward actions go through
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
+  weekly.py           the weekly review
   triage.py           inbox triage rules and the user's overrides
   scheduling.py       meeting-time suggestions;  prefs.py  working hours and other settings
   evaluation/         synthetic users, benchmark rounds, report tables, live check
