@@ -11,9 +11,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from appy import approvals, followups
+from appy import approvals, followups, triage
 from appy.tools.builtin import goal_overview
 from appy.tools.registry import ToolContext
+from appy.tools.triage_tools import run_triage
 
 STALE_GOAL_DAYS = 7
 MILESTONE_HORIZON_DAYS = 7
@@ -30,6 +31,7 @@ class Brief:
     stale_goals: list[dict[str, Any]] = field(default_factory=list)
     pending_approvals: list[approvals.Approval] = field(default_factory=list)
     nudges: list[followups.Nudge] = field(default_factory=list)
+    inbox: dict[str, int] = field(default_factory=dict)
 
     @property
     def empty(self) -> bool:
@@ -42,6 +44,7 @@ class Brief:
                 self.stale_goals,
                 self.pending_approvals,
                 self.nudges,
+                self.inbox.get("urgent") or self.inbox.get("needs_you"),
             )
         )
 
@@ -71,6 +74,11 @@ class Brief:
         if self.stale_goals:
             lines.append(f"\nNo check-in for {STALE_GOAL_DAYS}+ days:")
             lines += [f"  #{g['id']} {g['title']}" for g in self.stale_goals]
+        if self.inbox.get("urgent") or self.inbox.get("needs_you"):
+            lines.append(
+                f"\nInbox: {self.inbox.get('urgent', 0)} urgent, "
+                f"{self.inbox.get('needs_you', 0)} waiting on your reply (appy triage)"
+            )
         if self.nudges:
             lines.append("\nPeople and promises:")
             lines += [
@@ -121,4 +129,5 @@ def build_brief(ctx: ToolContext) -> Brief:
 
     brief.pending_approvals = approvals.pending(ctx.conn)
     brief.nudges = followups.nudges(ctx.conn, now)
+    brief.inbox = triage.counts(run_triage(ctx, days=3))
     return brief

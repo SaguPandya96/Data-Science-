@@ -47,6 +47,11 @@ chatting:
   of the sentence, closes each one when the thread gets a reply, and nudges you about
   what's overdue, due soon, or still unanswered after three days. Reminders work the
   same way (`appy remind "renew the car registration" "friday 9am"`).
+- **Sorts your inbox** into urgent, waiting on your reply, FYI and ignore, with the
+  reason for each ("asks for something by 15:00", "a mailing list"). It needs no model
+  call, a reply in the thread clears it, and your own calls win: `appy triage --set ID
+  ignore --sender` ignores that sender from then on. VIPs (`appy set vip_senders
+  @boss.example`) always come first.
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.
@@ -583,6 +588,7 @@ src/appy/
   approvals.py        the queue outward actions go through
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
+  triage.py           inbox triage rules and the user's overrides
   scheduling.py       meeting-time suggestions;  prefs.py  working hours and other settings
   evaluation/         synthetic users, benchmark rounds, report tables, live check
   settings.py         environment settings and default folders (reads the old Keel names too)

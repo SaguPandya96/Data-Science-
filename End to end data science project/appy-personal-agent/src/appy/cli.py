@@ -15,6 +15,7 @@ appy calendar-sync        copy Google Calendar into Appy
 appy slots [MINUTES]      suggest good meeting times
 appy commitments          what you owe people and what you wait on;  appy done ID
 appy remind TEXT WHEN     set a reminder ("friday 3pm");  appy nudges  shows what's due
+appy triage [--label L]   sort recent mail: urgent, needs_you, fyi, ignore
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -307,6 +308,40 @@ def cmd_scan_mail(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_triage(args: argparse.Namespace) -> int:
+    from appy import triage
+    from appy.memory.store import MemoryStore
+    from appy.tools.registry import ToolContext
+    from appy.tools.triage_tools import run_triage
+
+    conn = connect(args.db)
+    if args.set:
+        message_id, label = args.set
+        applied = triage.set_label(
+            conn, message_id, label, SystemClock().now(), for_sender=args.sender
+        )
+        print(f"{label} for {applied}.")
+        return 0
+    clock = SystemClock()
+    items = run_triage(ToolContext(conn, clock, MemoryStore(conn, clock)), days=args.days)
+    shown = [
+        t for t in items if args.label in (None, t.label) and (args.all or t.label != "ignore")
+    ]
+    if not items:
+        print("No synced mail. Run `appy mail-sync` first.")
+    current = None
+    for item in shown:
+        if item.label != current:
+            current = item.label
+            print(f"\n{current.upper().replace('_', ' ')}")
+        m = item.message
+        print(f"  {m.sender[:28]:<28}  {m.subject[:48]:<48}  {item.reason}  [{m.id}]")
+    hidden = sum(t.label == "ignore" for t in items) if not args.all and args.label is None else 0
+    if hidden:
+        print(f"\n{hidden} ignored (newsletters, notifications); --all shows them.")
+    return 0
+
+
 def cmd_connect(args: argparse.Namespace) -> int:
     from appy.connectors.google_login import sign_in
 
@@ -468,6 +503,13 @@ def build_parser() -> argparse.ArgumentParser:
     remind.add_argument("when", help='"friday 3pm", "tomorrow", or 2026-10-02T09:00')
     remind.set_defaults(func=cmd_remind)
     sub.add_parser("nudges", help="what needs a nudge now").set_defaults(func=cmd_nudges)
+    triage_cmd = sub.add_parser("triage", help="sort recent mail by what needs you")
+    triage_cmd.add_argument("--label", choices=["urgent", "needs_you", "fyi", "ignore"])
+    triage_cmd.add_argument("--days", type=int, default=7)
+    triage_cmd.add_argument("--all", action="store_true", help="include ignored mail")
+    triage_cmd.add_argument("--set", nargs=2, metavar=("MESSAGE_ID", "LABEL"))
+    triage_cmd.add_argument("--sender", action="store_true", help="with --set: the whole sender")
+    triage_cmd.set_defaults(func=cmd_triage)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)

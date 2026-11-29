@@ -13,6 +13,8 @@ DEFAULTS = {
     "work_end_hour": "17",
     "meeting_buffer_minutes": "15",
     "my_email": "",
+    # Comma-separated addresses or @domains whose mail always comes first.
+    "vip_senders": "",
 }
 
 

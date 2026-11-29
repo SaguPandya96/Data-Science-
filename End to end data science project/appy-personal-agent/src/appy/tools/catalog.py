@@ -7,7 +7,8 @@ from appy.tools.calendar_tools import calendar_tools
 from appy.tools.followup_tools import followup_tools
 from appy.tools.mail_tools import mail_tools
 from appy.tools.registry import Tool
+from appy.tools.triage_tools import triage_tools
 
 
 def all_tools() -> list[Tool]:
-    return [*builtin_tools(), *mail_tools(), *calendar_tools(), *followup_tools()]
+    return [*builtin_tools(), *mail_tools(), *calendar_tools(), *followup_tools(), *triage_tools()]

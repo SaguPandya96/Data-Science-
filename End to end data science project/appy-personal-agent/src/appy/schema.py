@@ -73,4 +73,16 @@ CREATE TABLE IF NOT EXISTS reminders (
     created_at TEXT NOT NULL,
     done_at    TEXT
 );
+
+-- Inbox triage: the user's own calls on one message, and on everything from a sender.
+CREATE TABLE IF NOT EXISTS mail_triage (
+    message_id TEXT PRIMARY KEY,
+    label      TEXT NOT NULL CHECK (label IN ('urgent', 'needs_you', 'fyi', 'ignore')),
+    set_at     TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS triage_rules (
+    sender  TEXT PRIMARY KEY,
+    label   TEXT NOT NULL CHECK (label IN ('urgent', 'needs_you', 'fyi', 'ignore')),
+    set_at  TEXT NOT NULL
+);
 """

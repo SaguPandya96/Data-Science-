@@ -32,7 +32,7 @@ from appy.dates import parse_due
 SOON = timedelta(hours=24)
 FOLLOW_UP_AFTER = timedelta(days=3)
 
-_ASK = re.compile(
+ASK = re.compile(
     r"\b(?:could|can|would|will) you\b|\bplease (?:send|share|review|confirm|let me know|"
     r"get back|reply|sign|update|take a look)\b|\bare you able to\b|\bwhen you get a chance\b",
     re.IGNORECASE,
@@ -176,7 +176,7 @@ def pending_reminders(conn: sqlite3.Connection) -> list[sqlite3.Row]:
 # --- finding commitments in mail ---------------------------------------------------------
 
 
-def _own_text(body: str) -> str:
+def own_text(body: str) -> str:
     """The new part of a message: everything above the quoted reply."""
     lines = []
     for line in body.splitlines():
@@ -227,7 +227,7 @@ def _found_in(message: MailMessage, mine: set[str]) -> list[tuple[str, str, str,
     if "list-unsubscribe" in message.headers or "precedence" in message.headers:
         return []
     found: list[tuple[str, str, str, datetime | None]] = []
-    text = _own_text(message.body)
+    text = own_text(message.body)
     sent = message.direction == "out" or message.sender_address in mine
     if sent:
         recipient = _name(message.to[0]) if message.to else "someone"
@@ -235,11 +235,11 @@ def _found_in(message: MailMessage, mine: set[str]) -> list[tuple[str, str, str,
             due = parse_due(sentence, message.received_at)
             if _PROMISE.search(sentence):
                 found.append(("i_owe", recipient, sentence, due))
-            elif _ASK.search(sentence) and sentence.rstrip().endswith("?"):
+            elif ASK.search(sentence) and sentence.rstrip().endswith("?"):
                 found.append(("owed_to_me", recipient, sentence, due))
     elif not mine or mine & {address_of(a).lower() for a in message.to}:
         for sentence in _sentences(text):
-            if _ASK.search(sentence):
+            if ASK.search(sentence):
                 due = parse_due(sentence, message.received_at) or parse_due(
                     text, message.received_at
                 )
