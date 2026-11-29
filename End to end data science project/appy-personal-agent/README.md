@@ -59,6 +59,10 @@ chatting:
   schema.org order data when it's there and a labelled total ("Order Total: $121.24")
   otherwise, counts refunds as negative, keeps amounts in cents per currency, and
   learns your category for a merchant once you change it.
+- **Plans your trips from confirmation emails** (`appy trips --scan`): flights, hotels,
+  trains, rental cars and event bookings, grouped into trips with a day-by-day plan and
+  the things worth checking: a night with no hotel, no flight home yet, meetings on your
+  calendar while you're away, and when to leave for the airport.
 - **Reviews your week** (`appy week`): what got done, what slipped, who you're still
   waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
   suggested priorities. Free, like the brief.
@@ -596,6 +600,7 @@ src/appy/
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
   weekly.py           the weekly review
+  travel.py           trips from confirmation emails
   receipts.py         expenses from receipts;  structured.py reads schema.org email markup
   triage.py           inbox triage rules and the user's overrides
   scheduling.py       meeting-time suggestions;  prefs.py  working hours and other settings

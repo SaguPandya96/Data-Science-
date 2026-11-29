@@ -105,4 +105,21 @@ CREATE TABLE IF NOT EXISTS expense_categories (
     category TEXT NOT NULL,
     set_at   TEXT NOT NULL
 );
+
+-- Travel bookings read from confirmation emails. Times are local to the place.
+CREATE TABLE IF NOT EXISTS bookings (
+    id           INTEGER PRIMARY KEY,
+    message_id   TEXT,
+    kind         TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    start        TEXT NOT NULL,
+    end          TEXT,
+    origin       TEXT NOT NULL,
+    destination  TEXT NOT NULL,
+    place        TEXT NOT NULL,
+    confirmation TEXT NOT NULL,
+    provider     TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    UNIQUE (message_id, kind, start)
+);
 """

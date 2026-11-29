@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 
 from appy.connectors.mail import MailMessage
@@ -109,4 +110,60 @@ def demo_messages(now: datetime) -> list[MailMessage]:
             body="Premium Individual. Amount paid: $11.99",
             labels=("CATEGORY_UPDATES",),
         ),
+        MailMessage(
+            id="demo-9",
+            thread_id="t-9",
+            sender="United Airlines <receipts@united.example>",
+            to=(ME,),
+            subject="Your trip confirmation: Austin to Chicago",
+            received_at=ago(80),
+            body="Thanks for flying with us. Confirmation number: K7QX2M",
+            html=_flight_markup(now),
+            labels=("CATEGORY_UPDATES",),
+        ),
+        MailMessage(
+            id="demo-10",
+            thread_id="t-10",
+            sender="Hotel Lumen <stay@hotellumen.example>",
+            to=(ME,),
+            subject="Your reservation at Hotel Lumen Chicago",
+            received_at=ago(78),
+            body=(
+                "Welcome to Hotel Lumen Chicago. Confirmation number: HL88231\n"
+                f"Check-in: {_day(now, 9):%b %d, %Y} 3:00 PM\n"
+                f"Check-out: {_day(now, 10):%b %d, %Y} 11:00 AM"
+            ),
+            labels=("CATEGORY_UPDATES",),
+        ),
     ]
+
+
+def _day(now: datetime, days: int) -> datetime:
+    return (now + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _flight_markup(now: datetime) -> str:
+    """Two legs, Austin to Chicago and back, as airlines embed them for Gmail."""
+    out_at = _day(now, 9).replace(hour=7, minute=15)
+    back_at = _day(now, 11).replace(hour=18, minute=40)
+    legs: list[dict[str, object]] = []
+    for number, (origin, dest, leave, minutes) in enumerate(
+        [("AUS", "ORD", out_at, 165), ("ORD", "AUS", back_at, 170)]
+    ):
+        arrive = leave + timedelta(minutes=minutes)
+        legs.append(
+            {
+                "@type": "FlightReservation",
+                "reservationNumber": "K7QX2M",
+                "reservationFor": {
+                    "@type": "Flight",
+                    "flightNumber": str(1442 + number),
+                    "airline": {"@type": "Airline", "name": "United", "iataCode": "UA"},
+                    "departureAirport": {"@type": "Airport", "iataCode": origin},
+                    "arrivalAirport": {"@type": "Airport", "iataCode": dest},
+                    "departureTime": leave.isoformat(timespec="minutes"),
+                    "arrivalTime": arrive.isoformat(timespec="minutes"),
+                },
+            }
+        )
+    return f'<script type="application/ld+json">{json.dumps(legs)}</script>'
