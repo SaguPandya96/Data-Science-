@@ -83,6 +83,18 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
         "days, so Monday or Wednesday evening works best.",
     )
     call("email_send", draft_id=1)
+    call(
+        "note_write",
+        title="Board deck checklist",
+        body="Churn slide: use the cohort view, not the blended rate. Finance signs off on "
+        "revenue numbers by Thursday noon. Send the deck to Priya as a PDF.",
+    )
+    call(
+        "note_write",
+        title="Apartment",
+        body="Landlord: Dana Okafor at Lakeview Rentals. Lease renews on March 1. "
+        "The plumber usually comes Tuesday mornings.",
+    )
     conn.execute("UPDATE goals SET created_at = ?", ((now - timedelta(days=10)).isoformat(),))
     conn.commit()
     mail.store(conn, demo_messages(now), clock)

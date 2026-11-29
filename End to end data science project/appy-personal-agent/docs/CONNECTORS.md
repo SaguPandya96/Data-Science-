@@ -76,6 +76,26 @@ Suggestions use your working hours and a buffer around other meetings:
 To disconnect, remove Appy at <https://myaccount.google.com/permissions> and unset the
 variables.
 
+## Documents and notes
+
+Appy answers questions from your own documents (`appy ask`, or just ask in chat). It keeps
+a local copy and searches that, so nothing is sent anywhere when you ask. Connect any of:
+
+| Source | Settings | Notes |
+| --- | --- | --- |
+| A folder | `APPY_DOCS_FOLDER=~/Notes` | `.md`, `.txt`, `.html` and similar; hidden folders such as `.obsidian` are skipped. An Obsidian vault works as it is. |
+| Notion | `APPY_NOTION_TOKEN=secret_...` | Create an internal integration at <https://www.notion.so/my-integrations> (read content only), then share each page or teamspace with it from the page's `...` menu > Connections. Appy sees only pages you share. |
+| Google Drive | `APPY_GOOGLE_DRIVE=1` and the Google keys above | Reads Google Docs with the `drive.readonly` scope. Run `appy connect google --services drive` (or include `drive` with the others) so the refresh token covers it. |
+
+```bash
+appy docs-sync                         # copy or refresh the documents
+appy ask how often are laptops replaced
+```
+
+`appy ask` prints the best passages with no model call. In chat, the agent uses the
+`docs_search` tool, answers from the passages and names the document. Appy's own notes are
+searched too.
+
 ## Trying it without an account
 
 `appy demo` loads a made-up user with a few days of mail. To point the mail features at

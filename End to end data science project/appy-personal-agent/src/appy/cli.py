@@ -21,6 +21,8 @@ appy expenses [--scan]    this month's spending from receipt emails (--month 202
 appy trips [--scan]       upcoming trips from confirmation emails, with a daily plan
 appy edit-draft ID        change a draft before approving it (Appy learns your style)
 appy style                what Appy has learned about how you write
+appy docs-sync            copy your documents (folder, Notion, Drive) into Appy
+appy ask QUESTION         the passages of your documents and notes that answer it
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -422,6 +424,36 @@ def cmd_style(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_docs_sync(args: argparse.Namespace) -> int:
+    from appy import knowledge
+    from appy.connectors import load_services
+
+    services = load_services()
+    if not services.docs:
+        print("No documents are connected. See `appy connections`.", file=sys.stderr)
+        return 1
+    conn = connect(args.db)
+    for backend in services.docs:
+        counts = knowledge.sync(conn, backend, SystemClock().now())
+        print(
+            f"{backend.name}: {counts['added']} added, {counts['updated']} updated,"
+            f" {counts['removed']} removed"
+        )
+    return 0
+
+
+def cmd_ask(args: argparse.Namespace) -> int:
+    from appy import knowledge
+
+    found = knowledge.search(connect(args.db), " ".join(args.question), args.k)
+    if not found:
+        print("Nothing in your documents or notes matches. `appy docs-sync` refreshes them.")
+    for passage in found:
+        print(f"\n{passage.title}  ({passage.source}, score {passage.score:.1f})")
+        print("  " + passage.text[:600].replace("\n", "\n  "))
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -642,6 +674,13 @@ def build_parser() -> argparse.ArgumentParser:
     edit.add_argument("--subject")
     edit.set_defaults(func=cmd_edit_draft)
     sub.add_parser("style", help="how Appy thinks you write").set_defaults(func=cmd_style)
+    sub.add_parser("docs-sync", help="copy your documents into Appy").set_defaults(
+        func=cmd_docs_sync
+    )
+    ask = sub.add_parser("ask", help="search your documents and notes")
+    ask.add_argument("question", nargs="+")
+    ask.add_argument("-k", type=int, default=3)
+    ask.set_defaults(func=cmd_ask)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)

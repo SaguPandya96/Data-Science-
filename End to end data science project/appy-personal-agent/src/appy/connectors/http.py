@@ -69,15 +69,32 @@ class UrllibClient:
 
 
 def get_json(
-    http: HttpClient, url: str, params: dict[str, Any] | None = None, token: str | None = None
+    http: HttpClient,
+    url: str,
+    params: dict[str, Any] | None = None,
+    token: str | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> Any:
-    return send_json(http, "GET", with_query(url, params), None, token)
+    return send_json(http, "GET", with_query(url, params), None, token, extra_headers)
+
+
+def get_text(http: HttpClient, url: str, token: str | None = None) -> str:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    response = http.request("GET", url, headers=headers)
+    if response.status >= 400:
+        raise HttpError(response.status, url, response.body.decode(errors="replace"))
+    return response.body.decode("utf-8", errors="replace")
 
 
 def send_json(
-    http: HttpClient, method: str, url: str, payload: Any, token: str | None = None
+    http: HttpClient,
+    method: str,
+    url: str,
+    payload: Any,
+    token: str | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> Any:
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **(extra_headers or {})}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     body = None

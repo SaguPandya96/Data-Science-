@@ -131,4 +131,18 @@ CREATE TABLE IF NOT EXISTS draft_edits (
     final_body    TEXT NOT NULL,
     edited_at     TEXT NOT NULL
 );
+
+-- Passages of the user's documents (a folder, Notion, Google Drive), for questions.
+CREATE TABLE IF NOT EXISTS doc_chunks (
+    id        INTEGER PRIMARY KEY,
+    source    TEXT NOT NULL,
+    doc_id    TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    url       TEXT NOT NULL,
+    chunk     INTEGER NOT NULL,
+    text      TEXT NOT NULL,
+    modified  TEXT NOT NULL,
+    synced_at TEXT NOT NULL,
+    UNIQUE (source, doc_id, chunk)
+);
 """

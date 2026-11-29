@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from appy.tools.builtin import builtin_tools
 from appy.tools.calendar_tools import calendar_tools
+from appy.tools.docs_tools import docs_tools
 from appy.tools.expense_tools import expense_tools
 from appy.tools.followup_tools import followup_tools
 from appy.tools.mail_tools import mail_tools
@@ -23,4 +24,5 @@ def all_tools() -> list[Tool]:
         *expense_tools(),
         *travel_tools(),
         *style_tools(),
+        *docs_tools(),
     ]
