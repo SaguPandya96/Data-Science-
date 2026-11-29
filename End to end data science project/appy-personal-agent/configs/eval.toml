@@ -1,0 +1,621 @@
+# Memory benchmark settings. Fixed before the first test-split run; see docs/ANALYSIS_PLAN.md.
+# Any later change must be listed in the plan's change log with the reason.
+
+[benchmark]
+seed = 20260930
+personas = 200
+sessions_per_persona = 12
+days_between_sessions = 7
+distractors_per_session = [4, 9]   # inclusive range of small-talk memories per session
+update_probability = 0.45          # chance a slot changes value later in the persona's history
+second_update_probability = 0.25   # chance an updated slot changes again
+
+[retrieval]
+k = 5                              # memories every arm may put in the prompt
+core_max = 2                       # Appy's always-on constraints, counted inside k
+
+[analysis]
+bootstrap_resamples = 2000
+confidence = 0.95
+primary_metric = "clean_hit"
+primary_split = "test"
+baselines_to_beat = ["recent", "lexical"]
+key_noise_levels = [0.0, 0.25, 0.5, 1.0]
+k_sweep = [1, 3, 5, 10]
+
+# Round 2: embedding search. Fixed before the first embedding run; see docs/ANALYSIS_PLAN.md.
+[round2]
+split = "holdout"                  # 16 direct + 16 indirect wordings per persona
+embedding_model = "wordllama l2_supercat 256d"
+weight_grid = [0.25, 0.5, 1.0, 2.0] # embedding weight in Appy's hybrid score; chosen on dev
+candidate = "appy+embed"
+must_beat = "appy"                 # the round 1 retriever
+also_compare = ["embedding", "lexical", "recent"]
+
+# Round 3: end-to-end check with a real model. Fixed before the first live run.
+[live]
+personas = 30
+split = "holdout"                  # the round 2 held-out wordings, direct and indirect
+# Amended before any run, after rounds 4 and 7 changed the agent's default; see the plan.
+arms = ["recent", "lexical", "transformer", "appy+transformer", "appy+rerank", "full"]
+model = "claude-opus-5-5"
+effort = "low"
+candidate = "appy+rerank"
+must_beat = "transformer"
+
+# Round 4: transformer sentence encoders. Fixed before any transformer run.
+[round4]
+split = "holdout2"                 # third held-out set, 16 direct + 16 indirect wordings
+weight_grid = [0.25, 0.5, 1.0, 2.0]
+candidate = "appy+transformer"
+must_beat = "appy+embed"           # the current default (WordLlama)
+also_compare = ["transformer", "embedding", "appy", "lexical", "recent"]
+
+[round4.encoders.minilm]
+name = "all-MiniLM-L6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/model.onnx", sha256 = "bbd7b466f6d58e646fdc2bd5fd67b2f5e93c0b687011bd4548c420f7bd46f0c5" }
+files."tokenizer.json" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/tokenizer.json", sha256 = "851ca67100d372ca3ae031a6abd168f53489eebfd7d89523f35c5c9b4d372c3c" }
+pooling = "mean"
+
+[round4.encoders.bge]
+name = "bge-small-en-v1.5"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/onnx/model.onnx", sha256 = "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+pooling = "cls"
+
+# Round 5: a wider weight grid for the MiniLM encoder. Fixed before any round 5 run.
+[round5]
+split = "holdout3"                 # fourth held-out set, 16 direct + 16 indirect wordings
+tuning_splits = ["dev", "holdout", "holdout2"]   # all already seen; used only to choose w
+weight_grid = [1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0]
+current_weight = 2.0
+candidate = "appy+transformer(tuned)"
+must_beat = "appy+transformer"     # the current default, w = 2.0
+also_compare = ["transformer", "appy+embed"]
+
+# Round 6: larger transformer encoders. Fixed before any larger encoder was run.
+[round6]
+split = "holdout4"                 # fifth held-out set, 16 direct + 16 indirect wordings
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3"]   # all already seen
+weight_grid = [2.0, 4.0, 6.0, 8.0, 12.0]
+current = { encoder = "minilm", weight = 6.0 }
+min_gain = 0.01                    # adopt only if the 95% interval's lower bound is >= 1 point
+candidate = "appy+larger"
+must_beat = "appy+transformer"     # the current default: MiniLM at w = 6.0
+
+[round6.encoders.minilm]
+name = "all-MiniLM-L6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/model.onnx", sha256 = "bbd7b466f6d58e646fdc2bd5fd67b2f5e93c0b687011bd4548c420f7bd46f0c5" }
+files."tokenizer.json" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/tokenizer.json", sha256 = "851ca67100d372ca3ae031a6abd168f53489eebfd7d89523f35c5c9b4d372c3c" }
+pooling = "mean"
+
+[round6.encoders.bge_base]
+name = "bge-base-en-v1.5"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/bge-base-en-v1.5/resolve/4d6cd88e18e51a5e020c2c305726d76ada9c03cf/onnx/model.onnx", sha256 = "9bc579acdba21c253c62a9bf866891355a63ffa3442b52c8a37d75b2ccb91848" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/bge-base-en-v1.5/resolve/4d6cd88e18e51a5e020c2c305726d76ada9c03cf/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+pooling = "cls"
+
+[round6.encoders.mpnet]
+name = "all-mpnet-base-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model.onnx", sha256 = "a488b290590d86da3b81c502b242343ca8312e83cfc618b2cd1ae50c09d8f669" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+pooling = "mean"
+
+# Round 7: cross-encoder reranking. Fixed before any cross-encoder was run on benchmark text.
+# The rerankers' revisions and SHA-256s were pinned on first download, before any benchmark run.
+[round7]
+split = "holdout5"                 # sixth held-out set, 16 direct + 16 indirect wordings
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4"]   # all already seen
+first_stage = "mpnet"              # round6.encoders key: the shipped encoder, at its weight
+first_stage_weight = 12.0
+candidates_grid = [10, 20, 30]     # short list the cross-encoder reorders
+weight_grid = [0.25, 0.5, 1.0, 2.0, 4.0]   # hybrid score + weight * cross-encoder logit
+rerank_only = true                 # also try ordering the short list by the logit alone
+min_gain = 0.01                    # adopt only if the 95% interval's lower bound is >= 1 point
+candidate = "appy+rerank"
+must_beat = "appy+larger"          # the shipped default: mpnet at w = 12.0, no reranking
+
+[round7.rerankers.minilm_l6]
+name = "ms-marco-MiniLM-L-6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model.onnx", sha256 = "c623d0bcb99f4622beb413eaef00cfbe5db20df9f1dd982da4b4f26022881870" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round7.rerankers.minilm_l12]
+name = "ms-marco-MiniLM-L-12-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-12-v2/resolve/42a4a787e30451cf9dbd09080c2a5b8dde332c1e/onnx/model.onnx", sha256 = "3a6d50ce60de831c8c68197df674eeb878d4ff34bb1aca5d1f3cb346c9075dba" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-12-v2/resolve/42a4a787e30451cf9dbd09080c2a5b8dde332c1e/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 8: quantized models. Fixed before any quantized model was run on benchmark text.
+[round8]
+split = "holdout6"                 # seventh held-out set, 16 direct + 16 indirect wordings
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5"]   # all seen
+current = { encoder = "fp32", reranker = "fp32" }   # the shipped retriever
+encoder_weight = 12.0              # for the full-precision encoder, as shipped
+int8_encoder_weights = [8.0, 12.0, 16.0]   # re-chosen for the int8 encoder on the tuning sets
+candidates = 20                    # reranker short list, as shipped
+rerank_weight = 2.0                # as shipped
+max_tuning_drop = 0.005            # a variant more than 0.5 points below on tuning is not tried
+margin = 0.01                      # adopt if the 95% interval's lower bound is >= -1 point
+candidate = "appy+rerank(int8)"
+must_beat = "appy+rerank"
+
+[round8.encoders.fp32]
+name = "all-mpnet-base-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model.onnx", sha256 = "a488b290590d86da3b81c502b242343ca8312e83cfc618b2cd1ae50c09d8f669" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+pooling = "mean"
+
+[round8.encoders.int8]
+name = "all-mpnet-base-v2 (int8)"
+pooling = "mean"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model_quantized.onnx", sha256 = "85844a045c06dad4a1512d7de76c13d4937fb0e1588b84a97543292d72f193c1" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+
+[round8.rerankers.fp32]
+name = "ms-marco-MiniLM-L-6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model.onnx", sha256 = "c623d0bcb99f4622beb413eaef00cfbe5db20df9f1dd982da4b4f26022881870" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round8.rerankers.int8]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 9: smaller encoders. Fixed before any of them was run on benchmark text in this round.
+[round9]
+split = "holdout7"                 # eighth held-out set, 16 direct + 16 indirect wordings
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6"]
+current = { encoder = "mpnet", weight = 12.0 }   # the shipped encoder and weight
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0]   # chosen per smaller encoder
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+max_tuning_drop = 0.005            # an encoder more than 0.5 points below on tuning is not tried
+margin = 0.01                      # adopt if the 95% interval's lower bound is >= -1 point
+candidate = "appy+smaller"
+must_beat = "appy+rerank"
+
+[round9.encoders.mpnet]
+name = "all-mpnet-base-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model.onnx", sha256 = "a488b290590d86da3b81c502b242343ca8312e83cfc618b2cd1ae50c09d8f669" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+pooling = "mean"
+
+[round9.encoders.minilm]
+name = "all-MiniLM-L6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/model.onnx", sha256 = "bbd7b466f6d58e646fdc2bd5fd67b2f5e93c0b687011bd4548c420f7bd46f0c5" }
+files."tokenizer.json" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/tokenizer.json", sha256 = "851ca67100d372ca3ae031a6abd168f53489eebfd7d89523f35c5c9b4d372c3c" }
+pooling = "mean"
+
+[round9.encoders.bge_small]
+name = "bge-small-en-v1.5"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/onnx/model.onnx", sha256 = "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+pooling = "cls"
+
+[round9.encoders.minilm_l12]
+name = "all-MiniLM-L12-v2"
+pooling = "mean"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-MiniLM-L12-v2/resolve/beeb2e4b69e95f188a15cc2e90d09fd035dac229/onnx/model.onnx", sha256 = "ac10e6b99832408b7a505c07226d48b1c7d4d7fbd12bf3421095ad0ce31fff51" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-MiniLM-L12-v2/resolve/beeb2e4b69e95f188a15cc2e90d09fd035dac229/tokenizer.json", sha256 = "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0" }
+
+[round9.encoders.gte_small]
+name = "gte-small"
+pooling = "mean"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/gte-small/resolve/5927d1727bb12db490052a1b33265ad78058de08/onnx/model.onnx", sha256 = "398a29991324e0b383afa13375d681ced3079c83e097fb1ebd9290d7498523b3" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/gte-small/resolve/5927d1727bb12db490052a1b33265ad78058de08/tokenizer.json", sha256 = "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0" }
+
+[round9.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 10: MiniLM below weight 4. Fixed before any weight below 4 was run in this round.
+[round10]
+split = "holdout7"                 # still unseen: round 9 never reached it
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6"]
+current = { encoder = "mpnet", weight = 12.0 }
+weight_grid = [0.5, 1.0, 2.0, 3.0, 4.0]   # 4 repeats round 9's best, as an anchor
+candidates = 20
+rerank_weight = 2.0
+max_tuning_drop = 0.005
+margin = 0.01
+candidate = "appy+smaller"
+must_beat = "appy+rerank"
+
+[round10.encoders.mpnet]
+name = "all-mpnet-base-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model.onnx", sha256 = "a488b290590d86da3b81c502b242343ca8312e83cfc618b2cd1ae50c09d8f669" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+pooling = "mean"
+
+[round10.encoders.minilm]
+name = "all-MiniLM-L6-v2"
+files."model.onnx" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/model.onnx", sha256 = "bbd7b466f6d58e646fdc2bd5fd67b2f5e93c0b687011bd4548c420f7bd46f0c5" }
+files."tokenizer.json" = { url = "https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/d13954661f83248295ba75c1ed411eef3b7b936e/tokenizer.json", sha256 = "851ca67100d372ca3ae031a6abd168f53489eebfd7d89523f35c5c9b4d372c3c" }
+pooling = "mean"
+
+[round10.encoders.minilm_l12]
+name = "all-MiniLM-L12-v2"
+pooling = "mean"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-MiniLM-L12-v2/resolve/beeb2e4b69e95f188a15cc2e90d09fd035dac229/onnx/model.onnx", sha256 = "ac10e6b99832408b7a505c07226d48b1c7d4d7fbd12bf3421095ad0ce31fff51" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-MiniLM-L12-v2/resolve/beeb2e4b69e95f188a15cc2e90d09fd035dac229/tokenizer.json", sha256 = "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0" }
+
+[round10.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 11: other encoders of mpnet's size. Fixed before any of them was run on benchmark text.
+[round11]
+split = "holdout7"                 # still unseen: rounds 9 and 10 never reached it
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6"]
+current = { encoder = "mpnet", weight = 12.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0]   # chosen per encoder
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+other"
+must_beat = "appy+rerank"          # adopt only if the 95% interval's lower bound is above 0
+
+[round11.encoders.mpnet]
+name = "all-mpnet-base-v2"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/onnx/model.onnx", sha256 = "a488b290590d86da3b81c502b242343ca8312e83cfc618b2cd1ae50c09d8f669" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/all-mpnet-base-v2/resolve/e086c5e0b3a57b0ce46dd6d9c0662948860b35f3/tokenizer.json", sha256 = "d00dad6f80b7eab804479a58634a58a50966366627f847e47848bac52873995d" }
+pooling = "mean"
+
+[round11.encoders.gte_base]
+name = "gte-base"
+pooling = "mean"
+query_prefix = ""
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Xenova/gte-base/resolve/ffdeea73386c8c0f73931ebed6878aa715eca7d3/onnx/model.onnx", sha256 = "5a2a2a94a85a7e4645bfe7bf7635b010ba1a3e46752780f4d4172af062a260e1" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/gte-base/resolve/ffdeea73386c8c0f73931ebed6878aa715eca7d3/tokenizer.json", sha256 = "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0" }
+
+[round11.encoders.multi_qa_mpnet]
+name = "multi-qa-mpnet-base-dot-v1"
+pooling = "cls"
+query_prefix = ""
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Xenova/multi-qa-mpnet-base-dot-v1/resolve/24f038d7d7a487902c7d1430c9fae500bf2af4f5/onnx/model.onnx", sha256 = "5b9d1cb90c462fe086afb7685cb8ba31da0002701b500c9eeb3a9a732dcedba3" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/multi-qa-mpnet-base-dot-v1/resolve/24f038d7d7a487902c7d1430c9fae500bf2af4f5/tokenizer.json", sha256 = "b464564756de4c4ec0bf1354e23430e6681a363b2667770d6a453bb35ec92755" }
+
+[round11.encoders.e5_base]
+name = "e5-base-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-base-v2/resolve/21f8d0e36fdfe76e6a023802dfb293fc6d750ad1/onnx/model.onnx", sha256 = "157f97ef1957d34f52efa26f8031371bf9043acc45460cec7ebe94631ac0e96b" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-base-v2/resolve/21f8d0e36fdfe76e6a023802dfb293fc6d750ad1/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round11.encoders.nomic]
+name = "nomic-embed-text-v1.5"
+pooling = "mean"
+query_prefix = "search_query: "
+doc_prefix = "search_document: "
+files."model.onnx" = { url = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/onnx/model.onnx", sha256 = "147d5aa88c2101237358e17796cf3a227cead1ec304ec34b465bb08e9d952965" }
+files."tokenizer.json" = { url = "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round11.encoders.arctic_m]
+name = "snowflake-arctic-embed-m-v1.5"
+pooling = "cls"
+query_prefix = "Represent this sentence for searching relevant passages: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/e58a8f756156a1293d763f17e3aae643474e9b8a/onnx/model.onnx", sha256 = "bc6f7662487a0796e6f86229c8e5c3ab2f7059e08e0bb2f524125273f72171c4" }
+files."tokenizer.json" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/e58a8f756156a1293d763f17e3aae643474e9b8a/tokenizer.json", sha256 = "91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854" }
+
+[round11.encoders.bge_base]
+name = "bge-base-en-v1.5 (with query instruction)"
+pooling = "cls"
+query_prefix = "Represent this sentence for searching relevant passages: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Xenova/bge-base-en-v1.5/resolve/4d6cd88e18e51a5e020c2c305726d76ada9c03cf/onnx/model.onnx", sha256 = "9bc579acdba21c253c62a9bf866891355a63ffa3442b52c8a37d75b2ccb91848" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/bge-base-en-v1.5/resolve/4d6cd88e18e51a5e020c2c305726d76ada9c03cf/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round11.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round12]
+split = "holdout8"                 # new: written for this round, never run by any method
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7"]
+current = { encoder = "e5_base", weight = 48.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0]   # chosen per encoder
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+larger"
+must_beat = "appy+e5"
+min_gain = 0.01                    # three times the size and a quarter of the speed: the 95% lower bound must reach 1 point
+tie_margin = 0.0005                # added after the first run: weights within 0.05 points tie, and the smaller wins
+
+[round12.encoders.e5_base]
+name = "e5-base-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-base-v2/resolve/21f8d0e36fdfe76e6a023802dfb293fc6d750ad1/onnx/model.onnx", sha256 = "157f97ef1957d34f52efa26f8031371bf9043acc45460cec7ebe94631ac0e96b" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-base-v2/resolve/21f8d0e36fdfe76e6a023802dfb293fc6d750ad1/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round12.encoders.e5_large]
+name = "e5-large-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model.onnx", sha256 = "339329575d9c103ab4c08ae8d9d8334adaddda476d1d45f8c65abb7156445002" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round12.encoders.bge_large]
+name = "bge-large-en-v1.5 (with query instruction)"
+pooling = "cls"
+query_prefix = "Represent this sentence for searching relevant passages: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Xenova/bge-large-en-v1.5/resolve/dfeef6070b90658e1b391a6940efdb0925c1de6f/onnx/model.onnx", sha256 = "69ed3f810d3b6d13f70dff9ca89966f39c0a0e877fb88211be7bcc070df2a2ce" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/bge-large-en-v1.5/resolve/dfeef6070b90658e1b391a6940efdb0925c1de6f/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round12.encoders.mxbai_large]
+name = "mxbai-embed-large-v1"
+pooling = "cls"
+query_prefix = "Represent this sentence for searching relevant passages: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/onnx/model.onnx", sha256 = "adb53ed475faa339bfad3bd2bdb7e6a30b4f47280ade9811f81bef7953f9ab77" }
+files."tokenizer.json" = { url = "https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round12.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round13]
+split = "holdout9"                 # new: written for this round, never run by any method
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8"]
+current = { encoder = "e5_large_v2", weight = 64.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0]   # chosen per encoder
+tie_margin = 0.0005                # weights within 0.05 points tie, and the smaller wins (round 12's rule)
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+other"
+must_beat = "appy+e5large"         # same size as the shipped encoder: adopt if the 95% lower bound is above 0
+
+[round13.encoders.e5_large_v2]
+name = "e5-large-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model.onnx", sha256 = "339329575d9c103ab4c08ae8d9d8334adaddda476d1d45f8c65abb7156445002" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round13.encoders.e5_large_v1]
+name = "e5-large"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large/resolve/39e8f6be1ee3f44d502c76f575403d0eb1ad6d40/onnx/model.onnx", sha256 = "f4e7755c383e4c1ea5e9f5b8d5c76e8f2a290d82d7a7573d8a757a39a5e122f0" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large/resolve/39e8f6be1ee3f44d502c76f575403d0eb1ad6d40/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round13.encoders.arctic_l]
+name = "snowflake-arctic-embed-l"
+pooling = "cls"
+query_prefix = "Represent this sentence for searching relevant passages: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-l/resolve/d8fb21ca8d905d2832ee8b96c894d3298964346b/onnx/model.onnx", sha256 = "9c6ae4c0108aa2f7fb4cf95776f40bfd7dca7edb6d8c686d6470b6ab105ca559" }
+files."tokenizer.json" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-l/resolve/d8fb21ca8d905d2832ee8b96c894d3298964346b/tokenizer.json", sha256 = "91f1def9b9391fdabe028cd3f3fcc4efd34e5d1f08c3bf2de513ebb5911a1854" }
+
+[round13.encoders.gte_large]
+name = "gte-large"
+pooling = "mean"
+query_prefix = ""
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Xenova/gte-large/resolve/06a8d51d496ebe830042b7323a904b4da81ac500/onnx/model.onnx", sha256 = "03cab6f42b2ffa6f648507a6fceb69af520d7beaa86c3f1158ab4d9bb139864a" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/gte-large/resolve/06a8d51d496ebe830042b7323a904b4da81ac500/tokenizer.json", sha256 = "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0" }
+
+[round13.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round14]
+split = "holdout9"                 # written for round 13, which did not reach it; still unseen
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8"]
+current = { encoder = "e5_large_v2", weight = 64.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0]   # chosen per encoder
+tie_margin = 0.0005                # weights within 0.05 points tie, and the smaller wins
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+larger"
+must_beat = "appy+e5large"
+min_gain = 0.01                    # a 70% larger download: the 95% lower bound must reach 1 point
+
+[round14.encoders.e5_large_v2]
+name = "e5-large-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model.onnx", sha256 = "339329575d9c103ab4c08ae8d9d8334adaddda476d1d45f8c65abb7156445002" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round14.encoders.me5_large]
+name = "multilingual-e5-large"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/intfloat/multilingual-e5-large/resolve/3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3/onnx/model.onnx", sha256 = "bb5a52503a3ef35247f5b5ae6c473aaae60505dd3ffaef56d7b69e2f84683c05" }
+files."model.onnx_data" = { url = "https://huggingface.co/intfloat/multilingual-e5-large/resolve/3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3/onnx/model.onnx_data", sha256 = "0cf1883fee81c63819a44e2ba0efa51d4043d9759685a4ebebbde97e0623d15c" }
+files."tokenizer.json" = { url = "https://huggingface.co/intfloat/multilingual-e5-large/resolve/3d7cfbdacd47fdda877c5cd8a79fbcc4f2a574f3/tokenizer.json", sha256 = "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626" }
+
+[round14.encoders.me5_large_instruct]
+name = "multilingual-e5-large-instruct"
+pooling = "mean"
+query_prefix = "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/intfloat/multilingual-e5-large-instruct/resolve/274baa43b0e13e37fafa6428dbc7938e62e5c439/onnx/model.onnx", sha256 = "e3aeea5355352d826bd952a9a96fab206c6c72d1a429c8773c9da5ac16e44af5" }
+files."model.onnx_data" = { url = "https://huggingface.co/intfloat/multilingual-e5-large-instruct/resolve/274baa43b0e13e37fafa6428dbc7938e62e5c439/onnx/model.onnx_data", sha256 = "4c13ca44e40a7ee86b461398cdee003d656e39f3fa87e1b3152fbada3e61b506" }
+files."tokenizer.json" = { url = "https://huggingface.co/intfloat/multilingual-e5-large-instruct/resolve/274baa43b0e13e37fafa6428dbc7938e62e5c439/tokenizer.json", sha256 = "f59925fcb90c92b894cb93e51bb9b4a6105c5c249fe54ce1c704420ac39b81af" }
+
+[round14.encoders.arctic_l_v2]
+name = "snowflake-arctic-embed-l-v2.0"
+pooling = "cls"
+query_prefix = "query: "
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-l-v2.0/resolve/ac6544c8a46e00af67e330e85a9028c66b8cfd9a/onnx/model.onnx", sha256 = "f74aa79745ccfb1e75daa7e8e6552a78402d4de193eb8ca67a931358d3e0a25e" }
+files."model.onnx_data" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-l-v2.0/resolve/ac6544c8a46e00af67e330e85a9028c66b8cfd9a/onnx/model.onnx_data", sha256 = "fe7d75ff258fbda10a6bea63c5422df5579d625355b1aca69ba6923c0ba604a9" }
+files."tokenizer.json" = { url = "https://huggingface.co/Snowflake/snowflake-arctic-embed-l-v2.0/resolve/ac6544c8a46e00af67e330e85a9028c66b8cfd9a/tokenizer.json", sha256 = "39feb9863a378165ab9c5c689047203d789422966c0c58721c5309fd039a8edc" }
+
+[round14.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round15]
+split = "holdout9"                 # written for round 13; rounds 13 and 14 did not reach it, so still unseen
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8"]
+current = { encoder = "e5_large_v2", weight = 64.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0]   # chosen per encoder
+tie_margin = 0.0005                # weights within 0.05 points tie, and the smaller wins
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+other"
+must_beat = "appy+e5large"         # about the same cost to run (up to 30% larger download): adopt if the 95% lower bound is above 0
+
+[round15.encoders.e5_large_v2]
+name = "e5-large-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model.onnx", sha256 = "339329575d9c103ab4c08ae8d9d8334adaddda476d1d45f8c65abb7156445002" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round15.encoders.gte_modernbert_base]
+name = "gte-modernbert-base"
+pooling = "cls"
+query_prefix = ""
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22/onnx/model.onnx", sha256 = "947f31df7effaeec4edb57c50e4ed7e0f2034d9336063f92615b92e3e0d24d78" }
+files."tokenizer.json" = { url = "https://huggingface.co/Alibaba-NLP/gte-modernbert-base/resolve/e7f32e3c00f91d699e8c43b53106206bcc72bb22/tokenizer.json", sha256 = "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30" }
+
+[round15.encoders.modernbert_embed_base]
+name = "modernbert-embed-base"
+pooling = "mean"
+query_prefix = "search_query: "
+doc_prefix = "search_document: "
+files."model.onnx" = { url = "https://huggingface.co/nomic-ai/modernbert-embed-base/resolve/d556a88e332558790b210f7bdbe87da2fa94a8d8/onnx/model.onnx", sha256 = "3b9dbe455b29fa24f50e7aa7c3ae923b0ad08ea87530cf2fe8e28ebc57a6ddc7" }
+files."tokenizer.json" = { url = "https://huggingface.co/nomic-ai/modernbert-embed-base/resolve/d556a88e332558790b210f7bdbe87da2fa94a8d8/tokenizer.json", sha256 = "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30" }
+
+[round15.encoders.modernbert_embed_large]
+name = "modernbert-embed-large"
+pooling = "mean"
+query_prefix = "search_query: "
+doc_prefix = "search_document: "
+files."model.onnx" = { url = "https://huggingface.co/lightonai/modernbert-embed-large/resolve/95a19bff4963b66d3c14fd4a20d147ebb4aaccfc/onnx/model.onnx", sha256 = "71890860122f39eb922f6bf96714fda22ba10eb5bf1bc57bfdcf02ec93acc5d0" }
+files."tokenizer.json" = { url = "https://huggingface.co/lightonai/modernbert-embed-large/resolve/95a19bff4963b66d3c14fd4a20d147ebb4aaccfc/tokenizer.json", sha256 = "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30" }
+
+[round15.encoders.gte_large_v15]
+name = "gte-large-en-v1.5"
+pooling = "cls"
+query_prefix = ""
+doc_prefix = ""
+files."model.onnx" = { url = "https://huggingface.co/Alibaba-NLP/gte-large-en-v1.5/resolve/104333d6af6f97649377c2afbde10a7704870c7b/onnx/model.onnx", sha256 = "9052c26e0ffaa4f2016f91236d9536b28ec5748100d8f4e5e5881cc59e7cf910" }
+files."tokenizer.json" = { url = "https://huggingface.co/Alibaba-NLP/gte-large-en-v1.5/resolve/104333d6af6f97649377c2afbde10a7704870c7b/tokenizer.json", sha256 = "cb374d6bc042c22455946f4e09a89d29882a199fdaf8fb25be00dc8b8857a448" }
+
+[round15.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 16: an int8 e5-large-v2. Fixed before the int8 model was run on benchmark text.
+[round16]
+split = "holdout9"                 # written for round 13; no round has reached it, so still unseen
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8"]
+current = { encoder = "e5_large_v2", weight = 64.0 }
+weight_grid = [4.0, 8.0, 12.0, 16.0, 24.0, 32.0, 48.0, 64.0, 96.0]   # re-chosen for the int8 model
+tie_margin = 0.0005                # weights within 0.05 points tie, and the smaller wins
+max_tuning_drop = 0.005            # not tried on the held-out set if more than 0.5 points below on tuning
+min_gain = -0.01                   # a quarter of the download: adopt if the 95% lower bound is >= -1 point
+candidates = 20                    # the shipped int8 reranker and its setting, unchanged
+rerank_weight = 2.0
+candidate = "appy+e5large(int8)"
+must_beat = "appy+e5large"
+
+[round16.encoders.e5_large_v2]
+name = "e5-large-v2"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model.onnx", sha256 = "339329575d9c103ab4c08ae8d9d8334adaddda476d1d45f8c65abb7156445002" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round16.encoders.e5_large_v2_int8]
+name = "e5-large-v2 (int8)"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model_quantized.onnx", sha256 = "80779f47fd485869cb5d12338e3956cab089075f136c39498f67d53bcc41b357" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round16.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 17: the reranker's setting for the current encoder. Fixed before any run.
+[round17]
+split = "holdout10"                # eleventh held-out set, written after round 16; unseen
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8", "holdout9"]
+encoder_weight = 64.0              # the shipped int8 e5-large-v2, as round 16 left it
+current = { candidates = 20, weight = 2.0 }   # chosen in round 7, when mpnet was the encoder
+candidates_grid = [10, 20, 30, 40]
+weight_grid = [0.5, 1.0, 2.0, 4.0, 8.0, 16.0]
+tie_margin = 0.0005                # settings within 0.05 points tie; the current one, then the cheapest, wins
+min_gain = 0.0                     # no more candidates than now: adopt if the 95% lower bound is above 0
+min_gain_costlier = 0.01           # more candidates (slower per question): the lower bound must reach 1 point
+candidate = "appy+rerank(retuned)"
+must_beat = "appy+rerank"
+
+[round17.encoder]
+name = "e5-large-v2 (int8)"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model_quantized.onnx", sha256 = "80779f47fd485869cb5d12338e3956cab089075f136c39498f67d53bcc41b357" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round17.reranker]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+# Round 18: other cross-encoder rerankers. Fixed before any of them was run on benchmark text.
+[round18]
+split = "holdout11"                # twelfth held-out set, written after round 17; unseen
+tuning_splits = ["dev", "holdout", "holdout2", "holdout3", "holdout4", "holdout5", "holdout6", "holdout7", "holdout8", "holdout9", "holdout10"]
+encoder_weight = 64.0              # the shipped int8 e5-large-v2
+candidates = 20                    # the shipped short-list size (round 17)
+current = { reranker = "minilm_l6", weight = 2.0 }
+weight_grid = [0.5, 1.0, 2.0, 4.0, 8.0]   # chosen per reranker; their logit scales differ
+tie_margin = 0.0005                # within 0.05 points (inclusive) ties; the current one, then the fastest, then the smaller weight wins
+same_cost = ["minilm_l6", "jina_turbo", "minilm_l12"]   # at most 1.5x the current reranker's time
+min_gain = 0.0                     # same cost: adopt if the 95% lower bound is above 0
+min_gain_costlier = 0.01           # kept for a slower reranker; none is in this round after the amendment
+candidate = "appy+rerank(other)"
+must_beat = "appy+rerank"
+
+[round18.rerankers.minilm_l6]
+name = "ms-marco-MiniLM-L-6-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/onnx/model_quantized.onnx", sha256 = "e9d8ebf845c413e981c175bfe49a3bfa9b3dcce2a3ba54875ee5df5a58639fbe" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-6-v2/resolve/a09144355adeed5f58c8ed011d209bf8ee5a1fec/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round18.rerankers.jina_turbo]
+name = "jina-reranker-v1-turbo-en (int8)"
+files."model.onnx" = { url = "https://huggingface.co/jinaai/jina-reranker-v1-turbo-en/resolve/b8c14f4e723d9e0aab4732a7b7b93741eeeb77c2/onnx/model_quantized.onnx", sha256 = "3defdef1ae34e119bd704216087743e79665934c96aebabcb6077c239dc3ae66" }
+files."tokenizer.json" = { url = "https://huggingface.co/jinaai/jina-reranker-v1-turbo-en/resolve/b8c14f4e723d9e0aab4732a7b7b93741eeeb77c2/tokenizer.json", sha256 = "0046da43cc8c424b317f56b092b0512aaaa65c4f925d2f16af9d9eeb4d0ef902" }
+
+[round18.rerankers.minilm_l12]
+name = "ms-marco-MiniLM-L-12-v2 (int8)"
+files."model.onnx" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-12-v2/resolve/42a4a787e30451cf9dbd09080c2a5b8dde332c1e/onnx/model_quantized.onnx", sha256 = "c5551b3e446396364913c5ad79e9c8411a76d26523b7d87232052ae6c0d0c7fd" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/ms-marco-MiniLM-L-12-v2/resolve/42a4a787e30451cf9dbd09080c2a5b8dde332c1e/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
+
+[round18.encoder]
+name = "e5-large-v2 (int8)"
+pooling = "mean"
+query_prefix = "query: "
+doc_prefix = "passage: "
+files."model.onnx" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/onnx/model_quantized.onnx", sha256 = "80779f47fd485869cb5d12338e3956cab089075f136c39498f67d53bcc41b357" }
+files."tokenizer.json" = { url = "https://huggingface.co/Xenova/e5-large-v2/resolve/840fd2207f68e253697ed85392a482ff7657ad11/tokenizer.json", sha256 = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66" }
