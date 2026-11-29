@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from email.utils import parseaddr
 
-from appy.connectors.mail import MailMessage, cached
+from appy.connectors.mail import MailMessage, address_of, cached
 from appy.dates import parse_due
 
 SOON = timedelta(hours=24)
@@ -237,7 +237,7 @@ def _found_in(message: MailMessage, mine: set[str]) -> list[tuple[str, str, str,
                 found.append(("i_owe", recipient, sentence, due))
             elif _ASK.search(sentence) and sentence.rstrip().endswith("?"):
                 found.append(("owed_to_me", recipient, sentence, due))
-    elif not mine or mine & {a.lower() for a in message.to}:
+    elif not mine or mine & {address_of(a).lower() for a in message.to}:
         for sentence in _sentences(text):
             if _ASK.search(sentence):
                 due = parse_due(sentence, message.received_at) or parse_due(
