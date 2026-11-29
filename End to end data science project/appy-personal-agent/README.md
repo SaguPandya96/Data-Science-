@@ -63,6 +63,11 @@ chatting:
   trains, rental cars and event bookings, grouped into trips with a day-by-day plan and
   the things worth checking: a night with no hotel, no flight home yet, meetings on your
   calendar while you're away, and when to leave for the airport.
+- **Learns how you write** from the changes you make to its drafts before approving
+  them (`appy edit-draft ID`, or the web app): your greeting and sign-off, how short you
+  keep things, contractions, and the sentences you always delete ("I hope this email
+  finds you well"). Two examples make a habit, and the habits go into the agent's context
+  so the next draft sounds more like you. `appy style` shows what it learned.
 - **Reviews your week** (`appy week`): what got done, what slipped, who you're still
   waiting on, how each goal is going, next week's heavy days and deadlines, and up to three
   suggested priorities. Free, like the brief.
@@ -600,6 +605,7 @@ src/appy/
   briefing.py         the daily brief
   followups.py        commitments, reminders and nudges;  dates.py reads "by 3pm today"
   weekly.py           the weekly review
+  style.py            your writing habits, learned from edits to drafts
   travel.py           trips from confirmation emails
   receipts.py         expenses from receipts;  structured.py reads schema.org email markup
   triage.py           inbox triage rules and the user's overrides

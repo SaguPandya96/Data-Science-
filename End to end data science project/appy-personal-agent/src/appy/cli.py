@@ -19,6 +19,8 @@ appy remind TEXT WHEN     set a reminder ("friday 3pm");  appy nudges  shows wha
 appy triage [--label L]   sort recent mail: urgent, needs_you, fyi, ignore
 appy expenses [--scan]    this month's spending from receipt emails (--month 2026-10)
 appy trips [--scan]       upcoming trips from confirmation emails, with a daily plan
+appy edit-draft ID        change a draft before approving it (Appy learns your style)
+appy style                what Appy has learned about how you write
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -374,6 +376,52 @@ def cmd_trips(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_edit_draft(args: argparse.Namespace) -> int:
+    import os
+    import shlex
+    import subprocess
+    import tempfile
+
+    from appy import style
+
+    conn = connect(args.db)
+    draft = conn.execute("SELECT * FROM drafts WHERE id = ?", (args.id,)).fetchone()
+    if draft is None:
+        raise KeyError(f"no draft #{args.id}")
+    if args.body_file == "-":
+        body = sys.stdin.read()
+    elif args.body_file:
+        body = Path(args.body_file).read_text(encoding="utf-8")
+    else:
+        editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "nano"
+        with tempfile.NamedTemporaryFile("w+", suffix=".txt", delete=False) as handle:
+            handle.write(draft["body"])
+        try:
+            subprocess.run([*shlex.split(editor), handle.name], check=True)
+            body = Path(handle.name).read_text(encoding="utf-8")
+        finally:
+            Path(handle.name).unlink(missing_ok=True)
+    changed = style.record_edit(conn, args.id, body, SystemClock().now(), subject=args.subject)
+    print(f"Draft #{args.id} {'updated' if changed else 'unchanged'}.")
+    return 0
+
+
+def cmd_style(args: argparse.Namespace) -> int:
+    from appy import style
+
+    learned = style.profile(connect(args.db))
+    if not learned.notes():
+        print(
+            f"Nothing learned yet ({learned.edits} edited drafts). Edit a few drafts before "
+            "approving them and Appy will start to write like you."
+        )
+        return 0
+    print(f"From {learned.edits} edited drafts and {learned.examples} emails:")
+    for note in learned.notes():
+        print(f"  - {note}")
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -588,6 +636,12 @@ def build_parser() -> argparse.ArgumentParser:
     trips_cmd.add_argument("--days", type=int, default=90, help="with --scan: how far back")
     trips_cmd.add_argument("--calendar", action="store_true", help="add trip 1 to the calendar")
     trips_cmd.set_defaults(func=cmd_trips)
+    edit = sub.add_parser("edit-draft", help="change a draft before approving it")
+    edit.add_argument("id", type=int)
+    edit.add_argument("--body-file", help="read the new body from this file (- for stdin)")
+    edit.add_argument("--subject")
+    edit.set_defaults(func=cmd_edit_draft)
+    sub.add_parser("style", help="how Appy thinks you write").set_defaults(func=cmd_style)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)

@@ -20,6 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from appy import style
 from appy.briefing import build_brief
 from appy.clock import Clock, SystemClock
 from appy.connectors import Services
@@ -138,6 +139,7 @@ class Agent:
                 f"Memory keys in use: {', '.join(keys) if keys else 'none yet'}",
                 f"Today's calendar: {agenda}",
                 f"Open approvals: {len(brief.pending_approvals)}",
+                *([writing] if (writing := style.context_line(self.toolbox.context.conn)) else []),
                 "</context>",
             ]
         )
