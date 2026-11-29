@@ -5,9 +5,10 @@ from __future__ import annotations
 import sqlite3
 from datetime import timedelta
 
+from appy import followups, prefs
 from appy.clock import Clock, FixedClock
 from appy.connectors import mail
-from appy.demo_mail import demo_messages
+from appy.demo_mail import ME, demo_messages
 from appy.memory.store import MemoryStore
 from appy.tools.catalog import all_tools
 from appy.tools.registry import Toolbox, ToolContext
@@ -85,6 +86,9 @@ def seed(conn: sqlite3.Connection, clock: Clock) -> None:
     conn.execute("UPDATE goals SET created_at = ?", ((now - timedelta(days=10)).isoformat(),))
     conn.commit()
     mail.store(conn, demo_messages(now), clock)
+    prefs.set_value(conn, "my_email", ME)
+    followups.scan_mail(conn, [ME], now)
+    followups.add_reminder(conn, "Renew the car registration", today + timedelta(hours=8), now)
 
 
 def is_empty(conn: sqlite3.Connection) -> bool:

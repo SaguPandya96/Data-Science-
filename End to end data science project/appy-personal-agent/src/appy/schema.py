@@ -48,4 +48,29 @@ CREATE TABLE IF NOT EXISTS event_sources (
     external_id TEXT NOT NULL,
     UNIQUE (provider, external_id)
 );
+
+-- Promises: what the user owes people (i_owe) and what they are waiting on (owed_to_me).
+CREATE TABLE IF NOT EXISTS commitments (
+    id                INTEGER PRIMARY KEY,
+    direction         TEXT NOT NULL CHECK (direction IN ('i_owe', 'owed_to_me')),
+    person            TEXT NOT NULL,
+    what              TEXT NOT NULL,
+    due               TEXT,
+    status            TEXT NOT NULL DEFAULT 'open',
+    source_message_id TEXT,
+    thread_id         TEXT,
+    created_at        TEXT NOT NULL,
+    resolved_at       TEXT,
+    UNIQUE (source_message_id, what)
+);
+
+-- One-off reminders the user (or the agent, on their behalf) set.
+CREATE TABLE IF NOT EXISTS reminders (
+    id         INTEGER PRIMARY KEY,
+    text       TEXT NOT NULL,
+    remind_at  TEXT NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    done_at    TEXT
+);
 """
