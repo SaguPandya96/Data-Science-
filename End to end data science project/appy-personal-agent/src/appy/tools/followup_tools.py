@@ -107,6 +107,13 @@ def _scan(ctx: ToolContext, args: dict[str, Any]) -> dict[str, int]:
     return {"added": added, "open": len(followups.open_commitments(ctx.conn))}
 
 
+def _weekly_review(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    from appy.weekly import build_review
+
+    # Commitments in the review can quote other people's mail.
+    return untrusted("review", build_review(ctx.conn, ctx.clock.now()).as_dict())
+
+
 def followup_tools() -> list[Tool]:
     when = {"type": "string", "description": "ISO time, or words like 'friday 3pm'"}
     return [
@@ -164,6 +171,16 @@ def followup_tools() -> list[Tool]:
             (),
             "read",
             _nudges,
+        ),
+        Tool(
+            "weekly_review",
+            "The past seven days and the next seven: what got done, what slipped, who the "
+            "user is waiting on, goal progress, next week's load and deadlines, and up to "
+            "three suggested priorities.",
+            {},
+            (),
+            "read",
+            _weekly_review,
         ),
         Tool(
             "commitments_scan_mail",
