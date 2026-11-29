@@ -122,4 +122,13 @@ CREATE TABLE IF NOT EXISTS bookings (
     created_at   TEXT NOT NULL,
     UNIQUE (message_id, kind, start)
 );
+
+-- The user's edits to Appy's drafts, for learning how they write.
+CREATE TABLE IF NOT EXISTS draft_edits (
+    id            INTEGER PRIMARY KEY,
+    draft_id      INTEGER NOT NULL REFERENCES drafts(id),
+    original_body TEXT NOT NULL,
+    final_body    TEXT NOT NULL,
+    edited_at     TEXT NOT NULL
+);
 """
