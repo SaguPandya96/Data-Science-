@@ -18,6 +18,7 @@ appy commitments          what you owe people and what you wait on;  appy done I
 appy remind TEXT WHEN     set a reminder ("friday 3pm");  appy nudges  shows what's due
 appy triage [--label L]   sort recent mail: urgent, needs_you, fyi, ignore
 appy expenses [--scan]    this month's spending from receipt emails (--month 2026-10)
+appy trips [--scan]       upcoming trips from confirmation emails, with a daily plan
 appy scan-mail            find promises and asks in synced mail
 appy set [KEY VALUE]      preferences: work_start_hour, work_end_hour, my_email...
 appy eval                 run the offline memory benchmark
@@ -346,6 +347,33 @@ def cmd_expenses(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_trips(args: argparse.Namespace) -> int:
+    from datetime import date, timedelta
+
+    from appy import travel
+
+    conn = connect(args.db)
+    now = SystemClock().now()
+    if args.scan:
+        added = travel.scan(conn, now, since=now - timedelta(days=args.days))
+        print(f"{added} new bookings recorded.")
+    found = travel.trips(conn, now)
+    if not found:
+        print("No upcoming trips. `appy trips --scan` reads confirmations from your mail.")
+    for number, trip in enumerate(found, 1):
+        print(f"\n{number}. {trip.destination}: {trip.start:%a %b %d} to {trip.end:%a %b %d}")
+        for day in trip.days:
+            if day["items"]:
+                print(f"   {date.fromisoformat(day['date']):%a %b %d}")
+                for item in day["items"]:
+                    print(f"     {item['time']}  {item['what']}")
+        for warning in trip.warnings:
+            print(f"   ! {warning}")
+    if args.calendar and found:
+        print(f"\n{travel.to_calendar(conn, found[0])} entries added to your calendar.")
+    return 0
+
+
 def cmd_triage(args: argparse.Namespace) -> int:
     from appy import triage
     from appy.memory.store import MemoryStore
@@ -555,6 +583,11 @@ def build_parser() -> argparse.ArgumentParser:
     expenses.add_argument("--days", type=int, default=60, help="with --scan: how far back")
     expenses.add_argument("--limit", type=int, default=20)
     expenses.set_defaults(func=cmd_expenses)
+    trips_cmd = sub.add_parser("trips", help="upcoming trips from confirmation emails")
+    trips_cmd.add_argument("--scan", action="store_true", help="read new confirmations first")
+    trips_cmd.add_argument("--days", type=int, default=90, help="with --scan: how far back")
+    trips_cmd.add_argument("--calendar", action="store_true", help="add trip 1 to the calendar")
+    trips_cmd.set_defaults(func=cmd_trips)
     scan = sub.add_parser("scan-mail", help="find promises and asks in synced mail")
     scan.add_argument("--days", type=int, default=14)
     scan.set_defaults(func=cmd_scan_mail)

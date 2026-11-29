@@ -8,6 +8,7 @@ from appy.tools.expense_tools import expense_tools
 from appy.tools.followup_tools import followup_tools
 from appy.tools.mail_tools import mail_tools
 from appy.tools.registry import Tool
+from appy.tools.travel_tools import travel_tools
 from appy.tools.triage_tools import triage_tools
 
 
@@ -19,4 +20,5 @@ def all_tools() -> list[Tool]:
         *followup_tools(),
         *triage_tools(),
         *expense_tools(),
+        *travel_tools(),
     ]
