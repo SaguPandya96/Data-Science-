@@ -1,0 +1,11 @@
+"""Every tool the agent gets, in one list."""
+
+from __future__ import annotations
+
+from appy.tools.builtin import builtin_tools
+from appy.tools.mail_tools import mail_tools
+from appy.tools.registry import Tool
+
+
+def all_tools() -> list[Tool]:
+    return [*builtin_tools(), *mail_tools()]

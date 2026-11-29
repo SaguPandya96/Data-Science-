@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from appy.clock import Clock
+from appy.connectors import Services
 from appy.memory.rerank import RerankedMemory
 from appy.memory.retrieval import AppyMemory
 from appy.memory.store import MemoryStore
@@ -38,6 +39,8 @@ class ToolContext:
     session_id: str | None = None
     # Used by recall; plain Appy (BM25) when unset.
     retriever: AppyMemory | RerankedMemory | None = None
+    # The outside services tools may read (mail, calendar, search...). None by default.
+    services: Services = field(default_factory=Services)
 
 
 Handler = Callable[[ToolContext, dict[str, Any]], Any]

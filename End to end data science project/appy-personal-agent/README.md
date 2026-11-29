@@ -35,6 +35,10 @@ chatting:
   anything.
 - **Manages your day**: calendar with conflict checks and free-slot search, tasks, notes,
   email drafts, and web search.
+- **Reads your mail** (Gmail, once you connect it): syncs and searches your inbox, drafts
+  replies in the original thread, and sends the ones you approve. Until you turn sending
+  on, approved email is only written to a local outbox. See
+  [docs/CONNECTORS.md](docs/CONNECTORS.md).
 - **Briefs you each morning** with today's events, clashes, overdue tasks, milestones due
   this week, goals you haven't checked in on, and actions waiting for you. The brief needs
   no model call, so it can run from cron for free.
@@ -545,6 +549,9 @@ refusal fallbacks and web search. Email approval writes an `.eml` file instead o
 through a mail account. Connecting a real mailbox is left to the user; this project is
 about the gate in front of it.
 
+To connect Gmail, run `appy connections` and follow
+[docs/CONNECTORS.md](docs/CONNECTORS.md). Each connection is off until you turn it on.
+
 Set `APPY_OFFLINE=1` to forbid model downloads; Appy then uses whatever is already on disk.
 
 Appy used to be called Keel. The `keel` command still works, any `KEEL_*` setting is read
@@ -569,6 +576,7 @@ src/appy/
   briefing.py         the daily brief
   evaluation/         synthetic users, benchmark rounds, report tables, live check
   settings.py         environment settings and default folders (reads the old Keel names too)
+  connectors/         Gmail and other outside services, each with a fake for tests
   cli.py, demo.py
 app/app.py            Streamlit: chat, today, memory, goals, approvals, activity
 configs/eval.toml     benchmark settings, fixed before each held-out run
