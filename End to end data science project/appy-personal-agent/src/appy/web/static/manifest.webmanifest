@@ -1,0 +1,10 @@
+{
+  "name": "Appy",
+  "short_name": "Appy",
+  "description": "Your personal agent: mail, calendar, promises and approvals in one place.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#5b4fe6",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

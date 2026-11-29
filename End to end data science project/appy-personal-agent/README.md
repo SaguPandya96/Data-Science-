@@ -20,12 +20,26 @@ questions that only hint at their topic ("What should I tell the valet to bring 
 are still the weak spot, and forgetting depends on the model labeling updates
 consistently.
 
-[How the agent works](docs/AGENT.md) · [Analysis plan and change log](docs/ANALYSIS_PLAN.md)
+[How the agent works](docs/AGENT.md) · [The web app](docs/WEB.md) ·
+[Connecting your accounts](docs/CONNECTORS.md) · [Analysis plan and change log](docs/ANALYSIS_PLAN.md)
+
+## Try it
+
+```bash
+cd "End to end data science project/appy-personal-agent"
+python -m pip install -e . && appy web --demo --open
+```
+
+That opens Appy in your browser at `http://127.0.0.1:8765/` with a made-up user, kept in
+`~/.appy/demo.db` so it never mixes with your own data. Drop `--demo` to use your own.
+Everything works without a key except chat; `export ANTHROPIC_API_KEY=...` first to talk
+to it. `appy web --host 0.0.0.0` prints a private link for your phone on the same Wi-Fi.
+[docs/WEB.md](docs/WEB.md) walks through each screen.
 
 ## What Appy does
 
-You talk to it in a terminal or a browser. It works through tools rather than just
-chatting:
+You talk to it in a terminal or in its web app, which works on a phone as well as a
+laptop, in light or dark. It works through tools rather than just chatting:
 
 - **Remembers** facts, preferences, constraints, goals and events across sessions, and
   **retires** the old value when something changes. You can see and delete anything it
@@ -552,7 +566,7 @@ python -m pip install -e ".[dev,app,embed,transformer]"
 appy --db ~/.appy/demo.db demo          # load a made-up user to explore
 appy --db ~/.appy/demo.db brief         # their morning brief
 appy --db ~/.appy/demo.db memories --all
-APPY_DB=~/.appy/demo.db streamlit run app/app.py
+appy --db ~/.appy/demo.db web            # the web app on that user
 
 export ANTHROPIC_API_KEY=...             # to talk to it
 appy chat                                # /brief, /memories, /approvals, /quit
@@ -622,8 +636,10 @@ src/appy/
   evaluation/         synthetic users, benchmark rounds, report tables, live check
   settings.py         environment settings and default folders (reads the old Keel names too)
   connectors/         Gmail and other outside services, each with a fake for tests
+  web/                the web app: api.py (JSON routes), server.py (HTTP and its security
+                      checks), static/ (one page, plain JavaScript and CSS, no build step)
   cli.py, demo.py
-app/app.py            Streamlit: chat, today, memory, goals, approvals, activity
+app/app.py            the older Streamlit view: chat, today, memory, goals, approvals
 configs/eval.toml     benchmark settings, fixed before each held-out run
 docs/AGENT.md         how the agent is designed
 docs/ANALYSIS_PLAN.md the plan, pass rules and change log
