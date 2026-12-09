@@ -33,8 +33,9 @@ python -m pip install -e . && appy web --demo --open
 That opens Appy in your browser at `http://127.0.0.1:8765/` with a made-up user, kept in
 `~/.appy/demo.db` so it never mixes with your own data. Drop `--demo` to use your own.
 Everything works without a key except chat; `export ANTHROPIC_API_KEY=...` first to talk
-to it, or chat for free with an open model on your own computer (see
-[A free local model](#a-free-local-model)). `appy web --host 0.0.0.0` prints a private link for your phone on the same Wi-Fi.
+to it, or chat for free with an open model on [Groq](#a-free-cloud-model-groq) or on
+[your own computer](#a-free-local-model). `appy web --host 0.0.0.0` prints a private link
+for your phone on the same Wi-Fi.
 [docs/WEB.md](docs/WEB.md) walks through each screen.
 
 ## What Appy does
@@ -593,8 +594,47 @@ python scripts/run_round18.py            # round 18 (other rerankers; downloads 
 python scripts/question_breakdown.py     # round 1 hit rate per question wording
 appy eval-live --personas 10 --yes       # trial run of the end-to-end check (costs money)
 appy eval-live --yes                     # the planned run: 30 users, 6 methods
+appy eval-live --provider groq --personas 2 --yes      # the same check, free, on Groq
 appy eval-live --provider ollama --personas 10 --yes   # the same check, free, on a local model
 ```
+
+### A free cloud model: Groq
+
+[Groq](https://console.groq.com) runs open models on its own servers, and its free plan needs
+only a free key. Only Appy's made-up test people are sent. `--provider groq` works for chat
+and for the end-to-end check:
+
+```bash
+export GROQ_API_KEY=gsk_...              # free, from console.groq.com
+appy eval-live --provider groq --personas 2           # shows the number of calls, runs nothing
+appy eval-live --provider groq --personas 2 --yes
+appy chat --provider groq
+```
+
+The default is Meta's `llama-3.1-8b-instant`: fast, with no "thinking" tokens to spend out
+of the daily allowance, and the largest free limits Groq has listed for a Llama model. If
+Groq won't serve it to your account, Appy says so and suggests `--model openai/gpt-oss-20b`,
+which Groq's own rate-limit page lists on the free plan.
+
+The free plan caps calls and tokens per minute and per day. Appy spaces its calls out, waits
+out a per-minute limit and retries, and stops cleanly when a daily limit runs out. Every
+answer is saved as it arrives, so running the same command again later carries on where it
+stopped. Two people (384 answers, roughly 200,000 tokens) should fit in a day of the free plan; the
+ten-person trial (1,920 answers) and the full thirty take several days of reruns.
+`--max-minutes 60` stops a run after an hour, also resumably. Your limits are on your Groq
+account's limits page.
+
+**Run it on GitHub instead of your computer.** The *Appy live check on Groq* workflow runs the
+same check on GitHub's servers. It only starts by hand and never runs on a push or a pull
+request.
+
+1. Add your key as a repository secret named `GROQ_API_KEY` (Settings, then Secrets and
+   variables, then Actions).
+2. Open the Actions tab, pick **Appy live check on Groq**, and press **Run workflow**. Choose
+   how many people and which model.
+3. When it finishes, the report is on the run's summary page and in its artifact. If Groq's
+   daily limit stopped it, run it again the next day with the same model: it keeps the answers
+   from earlier runs (for up to a week between runs) and carries on.
 
 ### A free local model
 
@@ -617,9 +657,9 @@ you have pulled works. Appy talks to `http://localhost:11434`; set `APPY_OLLAMA_
 Ollama's own `OLLAMA_HOST`) if yours runs elsewhere.
 
 Each model keeps its own answers and reports: `reports/live/answers-ollama-qwen3-4b-instruct.jsonl`
-and `reports/metrics/live-ollama-qwen3-4b-instruct.md`, next to Claude's `answers.jsonl` and
-`live.md`, so nothing mixes. These results measure Appy with that open model, not with
-Claude, and a 4-billion-parameter model answers less well, so expect lower accuracy for every
+and `reports/metrics/live-ollama-qwen3-4b-instruct.md` (or `...-groq-llama-3.1-8b-instant...`),
+next to Claude's `answers.jsonl` and `live.md`, so nothing mixes. Results from an open model,
+local or on Groq, measure Appy with that model, not with Claude, and a 4-billion-parameter model answers less well, so expect lower accuracy for every
 method; what carries over is how the methods compare with each other. On a laptop CPU each
 answer takes a few seconds, so the 10-person trial (1,920 answers) takes a few hours; the run
 can be stopped and rerun, and picks up where it stopped. Web search is Claude-only.

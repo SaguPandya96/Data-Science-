@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -44,7 +45,7 @@ from appy import approvals
 from appy.clock import SystemClock
 from appy.db import connect
 from appy.memory.store import MemoryStore
-from appy.model import DEFAULT_MODEL, DEFAULT_OLLAMA_MODEL, PROVIDERS
+from appy.model import DEFAULT_GROQ_MODEL, DEFAULT_MODEL, DEFAULT_OLLAMA_MODEL, PROVIDERS
 from appy.settings import default_db, default_outbox, setting
 from appy.tools.registry import ToolContext
 
@@ -63,13 +64,19 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     from appy.agent import Agent
     from appy.connectors import load_services
-    from appy.model import ModelUnavailableError, OllamaModel, api_key_available, make_model
+    from appy.model import (
+        GroqModel,
+        ModelUnavailableError,
+        OllamaModel,
+        api_key_available,
+        make_model,
+    )
 
     if args.provider == "anthropic" and not api_key_available():
         print("Set ANTHROPIC_API_KEY (or run `ant auth login`) to chat.", file=sys.stderr)
         print("Or chat with a free local model: `appy chat --provider ollama`.", file=sys.stderr)
     model = make_model(args.provider, args.model, effort=args.effort)
-    if isinstance(model, OllamaModel):
+    if isinstance(model, (OllamaModel, GroqModel)):
         try:
             model.check()
         except ModelUnavailableError as error:
@@ -599,7 +606,11 @@ def cmd_web(args: argparse.Namespace) -> int:
         return make_model(args.provider, args.model, effort=args.effort)
 
     chat_note = ""
-    if args.provider == "ollama":
+    if args.provider == "groq":
+        chat_ready = bool(os.environ.get("GROQ_API_KEY"))
+        if not chat_ready:
+            chat_note = "Chat is off until GROQ_API_KEY is set; everything else works."
+    elif args.provider == "ollama":
         try:
             OllamaModel(args.model or DEFAULT_OLLAMA_MODEL).check()
             chat_ready = True
@@ -668,10 +679,14 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 
 def cmd_eval_live(args: argparse.Namespace) -> int:
+    import time
+
     from appy.evaluation.benchmark import load_config
-    from appy.evaluation.live import planned_calls, run_live, to_markdown
+    from appy.evaluation.live import LiveRunStoppedError, planned_calls, run_live, to_markdown
     from appy.model import (
+        DEFAULT_GROQ_MODEL,
         ClaudeModel,
+        GroqModel,
         Model,
         ModelUnavailableError,
         OllamaModel,
@@ -681,38 +696,46 @@ def cmd_eval_live(args: argparse.Namespace) -> int:
     plan = load_config(args.config)["live"]
     personas = args.personas or plan["personas"]
     arms = args.arms.split(",") if args.arms else plan["arms"]
-    local = args.provider == "ollama"
-    model_name = args.model or (DEFAULT_OLLAMA_MODEL if local else plan["model"])
-    label = model_label(args.provider, model_name)
+    provider = args.provider
+    defaults = {"ollama": DEFAULT_OLLAMA_MODEL, "groq": DEFAULT_GROQ_MODEL}
+    model_name = args.model or defaults.get(provider, plan["model"])
+    label = model_label(provider, model_name)
     # Each model gets its own answer cache and report files, so results never mix.
-    suffix = "" if not local else "-" + re.sub(r"[^A-Za-z0-9.]+", "-", label).strip("-")
+    suffix = "" if provider == "anthropic" else "-" + re.sub(r"[^A-Za-z0-9.]+", "-", label)
+    suffix = suffix.rstrip("-")
     cache = Path(args.cache) if args.cache else LIVE_DIR / f"answers{suffix}.jsonl"
-    workers = args.workers or (1 if local else 8)
+    workers = args.workers or (8 if provider == "anthropic" else 1)
     calls = planned_calls(personas, arms)
-    kind = "calls, free on this computer," if local else "API calls"
+    kind = {
+        "anthropic": "API calls",
+        "ollama": "calls, free on this computer,",
+        "groq": "calls on Groq's free plan,",
+    }[provider]
     print(
         f"Up to {calls:,} {kind} to {label} ({personas} personas, {len(arms)} arms). "
         f"Answers already in {cache} are reused."
     )
-    if local:
+    if provider != "anthropic":
         print("Results measure Appy with this open model, not with Claude.")
+    if provider == "groq":
+        print(
+            "Calls are spaced out to stay under Groq's per-minute limit. If the daily limit "
+            "runs out, the run stops and the next one carries on where it stopped."
+        )
     if not args.yes:
-        print("Re-run with --yes to run it." if local else "Re-run with --yes to spend that.")
+        print(
+            "Re-run with --yes to spend that."
+            if provider == "anthropic"
+            else "Re-run with --yes to run it."
+        )
         return 1
 
     def progress(done: int, total: int) -> None:
-        if done % (25 if local else 200) == 0 or done == total:
+        if done % (200 if provider == "anthropic" else 25) == 0 or done == total:
             print(f"  {done:,} / {total:,}", flush=True)
 
     model: Model
-    if local:
-        model = OllamaModel(model_name, max_tokens=300)
-        try:
-            model.check()
-        except ModelUnavailableError as error:
-            print(error, file=sys.stderr)
-            return 1
-    else:
+    if provider == "anthropic":
         model = ClaudeModel(
             model=model_name,
             effort=plan["effort"],
@@ -720,6 +743,18 @@ def cmd_eval_live(args: argparse.Namespace) -> int:
             max_tokens=2000,
             cache_conversation=False,  # one question per call, so nothing after it is reused
         )
+    else:
+        model = (
+            OllamaModel(model_name, max_tokens=300)
+            if provider == "ollama"
+            else GroqModel(model_name, max_tokens=300)
+        )
+        try:
+            model.check()
+        except ModelUnavailableError as error:
+            print(error, file=sys.stderr)
+            return 1
+    deadline = time.monotonic() + args.max_minutes * 60 if args.max_minutes else None
     try:
         results = run_live(
             args.config,
@@ -730,10 +765,15 @@ def cmd_eval_live(args: argparse.Namespace) -> int:
             cache_path=cache,
             workers=workers,
             progress=progress,
+            deadline=deadline,
         )
-    except ModelUnavailableError as error:
-        print(f"Stopped: {error} Answers so far are saved; rerun to carry on.", file=sys.stderr)
-        return 1
+    except (ModelUnavailableError, LiveRunStoppedError) as error:
+        print(
+            f"Stopped: {str(error).rstrip('.')}. Answers so far are saved in {cache}; "
+            "run the same command again to carry on.",
+            file=sys.stderr,
+        )
+        return 3 if isinstance(error, LiveRunStoppedError) else 2
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / f"live{suffix}.json").write_text(json.dumps(results, indent=2) + "\n")
@@ -750,8 +790,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", default=str(DEFAULT_DB), help="database file (env APPY_DB)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    provider_help = "anthropic (Claude, needs a key) or ollama (a free open model on this computer)"
-    model_help = f"default: {DEFAULT_MODEL} for anthropic, {DEFAULT_OLLAMA_MODEL} for ollama"
+    provider_help = (
+        "anthropic (Claude, needs a paid key), ollama (a free open model on this computer) "
+        "or groq (a free open model on Groq's servers, needs GROQ_API_KEY)"
+    )
+    model_help = (
+        f"default: {DEFAULT_MODEL} for anthropic, {DEFAULT_OLLAMA_MODEL} for ollama, "
+        f"{DEFAULT_GROQ_MODEL} for groq"
+    )
 
     chat = sub.add_parser("chat", help="talk to Appy")
     chat.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
@@ -887,15 +933,23 @@ def build_parser() -> argparse.ArgumentParser:
     live.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
     live.add_argument(
         "--model",
-        help=f"default: configs/eval.toml [live] for anthropic, {DEFAULT_OLLAMA_MODEL} for ollama",
+        help=f"default: configs/eval.toml [live] for anthropic, {DEFAULT_OLLAMA_MODEL} for "
+        f"ollama, {DEFAULT_GROQ_MODEL} for groq",
     )
-    live.add_argument("--workers", type=int, help="parallel calls; default 8, or 1 for ollama")
+    live.add_argument(
+        "--workers", type=int, help="parallel calls; default 8 for anthropic, otherwise 1"
+    )
+    live.add_argument(
+        "--max-minutes",
+        type=float,
+        help="stop starting new calls after this long; a rerun carries on from the cache",
+    )
     live.add_argument("--config", default=config)
     live.add_argument("--out", default=str(ROOT / "reports" / "metrics"))
     live.add_argument(
         "--cache",
         help="every answer is saved here, one file per model; a rerun reuses them instead of "
-        "paying again (default: reports/live/answers.jsonl, or answers-ollama-MODEL.jsonl)",
+        "paying again (default: reports/live/answers.jsonl, or answers-PROVIDER-MODEL.jsonl)",
     )
     live.add_argument("--yes", action="store_true", help="confirm the API spend")
     live.set_defaults(func=cmd_eval_live)

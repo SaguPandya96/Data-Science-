@@ -563,8 +563,8 @@ VIEWS.chat = async () => {
   if (!settings.chat_ready) {
     view.append(h("div", { class: "card" },
       empty("chat", "Chat needs a model",
-        "Everything else in Appy works without one. Start Appy with a Claude key, or with a free open model running on this computer through Ollama:",
-        h("pre", { class: "code-block", text: "export ANTHROPIC_API_KEY=sk-ant-...\nappy web\n\n# or, free and local\nollama pull qwen3:4b-instruct\nappy web --provider ollama" }))));
+        "Everything else in Appy works without one. Start Appy with a Claude key, or with a free open model on Groq or on this computer:",
+        h("pre", { class: "code-block", text: "export ANTHROPIC_API_KEY=sk-ant-...\nappy web\n\n# or free, on Groq's servers\nexport GROQ_API_KEY=gsk_...\nappy web --provider groq\n\n# or free, on this computer\nollama pull qwen3:4b-instruct\nappy web --provider ollama" }))));
     return view;
   }
   const log = h("ol", { class: "chat-log", "aria-live": "polite", "aria-label": "Conversation" });
@@ -1267,7 +1267,7 @@ VIEWS.settings = async () => {
     h("li", { class: "row" },
       h("span", { class: "dot" + (data.chat_ready ? " on" : ""), style: "margin-top: 8px", "aria-hidden": "true" }),
       h("div", { class: "row-main" }, h("div", { class: "row-title", text: "Chat with Claude" }),
-        h("div", { class: "row-meta", text: data.chat_ready ? "Ready" : "Set ANTHROPIC_API_KEY, or use `appy web --provider ollama`" })),
+        h("div", { class: "row-meta", text: data.chat_ready ? "Ready" : "Set ANTHROPIC_API_KEY, or use `--provider groq` or `--provider ollama`" })),
       chip(data.chat_ready ? "On" : "Off", data.chat_ready ? "green" : null)),
   ]), { sub: "Turned on with environment variables; see docs/CONNECTORS.md" }));
 

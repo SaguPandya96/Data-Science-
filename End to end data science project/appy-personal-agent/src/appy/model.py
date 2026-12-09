@@ -1,7 +1,8 @@
 """The language model behind the agent.
 
 ``ClaudeModel`` calls the Claude API. ``OllamaModel`` calls an open model served on your own
-computer by Ollama, which needs no key and costs nothing. ``ScriptedModel`` replays fixed
+computer by Ollama, which needs no key and costs nothing. ``GroqModel`` calls an open model on
+Groq's servers, whose free plan needs only a free key. ``ScriptedModel`` replays fixed
 replies, so the whole agent loop runs in tests and CI without a key or any cost.
 """
 
@@ -10,6 +11,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterable
@@ -21,7 +24,12 @@ DEFAULT_MODEL = "claude-opus-5-5"
 # instructions and calls tools well for its size, and has no slow "thinking" phase.
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
-PROVIDERS = ("anthropic", "ollama")
+# Meta's Llama 3.1 8B on Groq: fast, no "thinking" tokens to pay out of the daily allowance,
+# and the most generous free limits Groq has offered for a Llama model.
+DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
+GROQ_FALLBACK_MODEL = "openai/gpt-oss-20b"
+GROQ_URL = "https://api.groq.com/openai/v1"
+PROVIDERS = ("anthropic", "ollama", "groq")
 
 
 @dataclass
@@ -313,12 +321,290 @@ def to_ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+class DailyLimitError(ModelUnavailableError):
+    """A daily allowance is used up; waiting minutes won't help, so stop and resume later."""
+
+
+def to_openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Anthropic-style history to the OpenAI chat format that Groq speaks: tool_use becomes
+    ``tool_calls`` with JSON arguments, and each tool_result a ``tool`` message carrying the
+    id of the call it answers. Blocks only Claude makes are dropped."""
+    out: list[dict[str, Any]] = []
+    for message in messages:
+        role, content = message["role"], message.get("content", "")
+        if isinstance(content, str):
+            out.append({"role": role, "content": content})
+            continue
+        texts: list[str] = []
+        calls: list[dict[str, Any]] = []
+        results: list[dict[str, Any]] = []
+        for block in content:
+            kind = block.get("type")
+            if kind == "text":
+                texts.append(str(block.get("text", "")))
+            elif kind == "tool_use":
+                calls.append(
+                    {
+                        "id": str(block.get("id")),
+                        "type": "function",
+                        "function": {
+                            "name": block.get("name"),
+                            "arguments": json.dumps(block.get("input", {})),
+                        },
+                    }
+                )
+            elif kind == "tool_result":
+                results.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": str(block.get("tool_use_id")),
+                        "content": _plain(block.get("content", "")),
+                    }
+                )
+        out.extend(results)
+        if texts or calls:
+            entry: dict[str, Any] = {"role": role, "content": "\n\n".join(texts) or None}
+            if calls:
+                entry["tool_calls"] = calls
+            elif entry["content"] is None:
+                entry["content"] = ""
+            out.append(entry)
+    return out
+
+
+def _seconds(value: str | None) -> float | None:
+    """A rate-limit wait: plain seconds ("7", "0.5") or Groq's "1m23.4s" / "2h0m5s"."""
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        return float(value)
+    except ValueError:
+        pass
+    parts = re.findall(r"([\d.]+)(ms|h|m|s)", value)
+    if not parts:
+        return None
+    scale = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+    return sum(float(n) * scale[u] for n, u in parts)
+
+
+class GroqModel:
+    """An open model on Groq's servers, through its OpenAI-compatible API.
+
+    Built for the free plan, which caps requests and tokens per minute and per day:
+    - calls are spaced out to ``requests_per_minute`` (one at a time across threads);
+    - a per-minute limit (HTTP 429 with a short wait) is waited out and retried;
+    - a daily limit raises ``DailyLimitError`` at once, so a run stops cleanly and the
+      next one carries on from its saved answers;
+    - a server hiccup (5xx) is retried a few times with a growing pause.
+    Temperature 0, so a rerun gives the same answers. Web search is Claude-only.
+    """
+
+    def __init__(
+        self,
+        model: str = DEFAULT_GROQ_MODEL,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        max_tokens: int = 2000,
+        requests_per_minute: float = 25.0,
+        longest_wait: float = 120.0,
+        retries: int = 8,
+        timeout: float = 120.0,
+        sleep: Any = time.sleep,
+    ) -> None:
+        self.model = model
+        self.api_key = api_key if api_key is not None else os.environ.get("GROQ_API_KEY", "")
+        self.base_url = (base_url or os.environ.get("APPY_GROQ_URL") or GROQ_URL).rstrip("/")
+        self.max_tokens = max_tokens
+        self.interval = 60.0 / requests_per_minute if requests_per_minute > 0 else 0.0
+        self.longest_wait = longest_wait
+        self.retries = retries
+        self.timeout = timeout
+        self.sleep = sleep
+        self._next = 0.0
+        self._pace = threading.Lock()
+
+    def _wait_turn(self) -> None:
+        with self._pace:
+            now = time.monotonic()
+            if self._next > now:
+                self.sleep(self._next - now)
+                now = self._next
+            self._next = now + self.interval
+
+    def _request(self, path: str, payload: dict[str, Any] | None) -> dict[str, Any]:
+        if not self.api_key:
+            raise ModelUnavailableError(
+                "Set GROQ_API_KEY to your free Groq key (from console.groq.com) first."
+            )
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        data = None if payload is None else json.dumps(payload).encode()
+        pause = 2.0
+        for attempt in range(self.retries + 1):
+            self._wait_turn()
+            request = urllib.request.Request(
+                self.base_url + path,
+                data=data,
+                headers=headers,
+                method="GET" if payload is None else "POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return dict(json.loads(response.read().decode() or "{}"))
+            except urllib.error.HTTPError as error:
+                detail = error.read().decode(errors="replace")
+                message = _error_message(detail)
+                if error.code == 401:
+                    raise ModelUnavailableError(
+                        "Groq rejected the key. Check GROQ_API_KEY."
+                    ) from error
+                if error.code == 429:
+                    wait = _seconds(error.headers.get("retry-after")) or _seconds(
+                        (re.findall(r"try again in ([\dhms.]+)", message) or [""])[0]
+                    )
+                    daily = "per day" in message.lower() or "(rpd)" in message.lower()
+                    if daily or (wait is not None and wait > self.longest_wait):
+                        raise DailyLimitError(
+                            f"Groq's free daily limit for {self.model} is used up"
+                            + (f" (it frees up in about {_human(wait)})" if wait else "")
+                            + ". Answers so far are saved; run again later to carry on."
+                        ) from error
+                    if attempt < self.retries:
+                        self.sleep((wait if wait is not None else pause) + 0.5)
+                        pause = min(pause * 2, self.longest_wait)
+                        continue
+                if error.code in (400, 403, 404) and (
+                    "model" in message.lower()
+                    and (
+                        "not exist" in message.lower()
+                        or "access" in message.lower()
+                        or "not found" in message.lower()
+                        or "decommission" in message.lower()
+                    )
+                ):
+                    raise ModelUnavailableError(self._model_hint(message)) from error
+                if error.code >= 500 and attempt < min(self.retries, 3):
+                    self.sleep(pause)
+                    pause *= 2
+                    continue
+                raise ModelUnavailableError(
+                    f"Groq answered {error.code}: {message[:300]}"
+                ) from error
+            except (urllib.error.URLError, ConnectionError, TimeoutError) as error:
+                if attempt < min(self.retries, 3):
+                    self.sleep(pause)
+                    pause *= 2
+                    continue
+                raise ModelUnavailableError(
+                    f"Couldn't reach Groq at {self.base_url}: {error}"
+                ) from error
+        raise ModelUnavailableError(f"Groq kept refusing calls to {self.model}; try again later.")
+
+    def _model_hint(self, detail: str = "") -> str:
+        hint = f"Groq won't serve {self.model} to this account"
+        if self.model != GROQ_FALLBACK_MODEL:
+            hint += f"; try `--model {GROQ_FALLBACK_MODEL}`, which the free plan includes"
+        return hint + (f". Groq said: {detail[:200]}" if detail else ".")
+
+    def check(self) -> None:
+        """Fail early, with a fix, if the key is missing or wrong or the model isn't offered."""
+        models = self._request("/models", None)
+        ids = {m.get("id", "") for m in models.get("data", [])}
+        if ids and self.model not in ids:
+            raise ModelUnavailableError(self._model_hint())
+
+    def reply(
+        self, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> ModelReply:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "system", "content": system}, *to_openai_messages(messages)],
+            "temperature": 0,
+            "max_completion_tokens": self.max_tokens,
+        }
+        if self.model.startswith("openai/gpt-oss"):
+            payload["reasoning_effort"] = "low"  # its thinking counts against the allowance
+        functions = [
+            {
+                "type": "function",
+                "function": {
+                    "name": t["name"],
+                    "description": t.get("description", ""),
+                    "parameters": t.get("input_schema", {"type": "object"}),
+                },
+            }
+            for t in tools
+            if "name" in t and "input_schema" in t
+        ]
+        if functions:
+            payload["tools"] = functions
+        data = self._request("/chat/completions", payload)
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
+        content: list[dict[str, Any]] = []
+        said = _THINK.sub("", str(message.get("content") or "")).strip()
+        if said:
+            content.append({"type": "text", "text": said})
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except ValueError:
+                arguments = {}
+            content.append(
+                {
+                    "type": "tool_use",
+                    "id": str(call.get("id") or f"call_{len(content)}"),
+                    "name": str(function.get("name", "")),
+                    "input": arguments if isinstance(arguments, dict) else {},
+                }
+            )
+        finish = choice.get("finish_reason")
+        if any(b["type"] == "tool_use" for b in content):
+            stop = "tool_use"
+        elif finish == "length":
+            stop = "max_tokens"
+        else:
+            stop = "end_turn"
+        usage = data.get("usage") or {}
+        return ModelReply(
+            content=content,
+            stop_reason=stop,
+            usage={
+                "input_tokens": int(usage.get("prompt_tokens") or 0),
+                "output_tokens": int(usage.get("completion_tokens") or 0),
+            },
+        )
+
+
+def _error_message(detail: str) -> str:
+    try:
+        body = json.loads(detail)
+    except ValueError:
+        return detail
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        return str(error.get("message") or detail)
+    return str(error or detail)
+
+
+def _human(seconds: float) -> str:
+    if seconds >= 3600:
+        return f"{seconds / 3600:.1f} hours"
+    if seconds >= 60:
+        return f"{round(seconds / 60)} minutes"
+    return f"{round(seconds)} seconds"
+
+
 def make_model(
     provider: str, model: str | None = None, *, effort: str = "medium", **options: Any
 ) -> Model:
     """The model for ``provider``; ``model`` defaults to that provider's default."""
     if provider == "ollama":
         return OllamaModel(model or DEFAULT_OLLAMA_MODEL, **options)
+    if provider == "groq":
+        return GroqModel(model or DEFAULT_GROQ_MODEL, **options)
     if provider == "anthropic":
         return ClaudeModel(model=model or DEFAULT_MODEL, effort=effort, **options)
     raise ValueError(f"unknown provider {provider!r}; use one of {', '.join(PROVIDERS)}")

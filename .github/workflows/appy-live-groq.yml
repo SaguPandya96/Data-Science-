@@ -1,0 +1,120 @@
+name: Appy live check on Groq
+
+# The end-to-end check (docs/ANALYSIS_PLAN.md, round 3) on a free open model on Groq's
+# servers. It only ever starts by hand, from the Actions tab: it never runs on a push or a
+# pull request, so no one's key is used without them choosing to.
+#
+# Needs a repository secret named GROQ_API_KEY (a free key from console.groq.com).
+# Groq's free plan caps calls per day, so a run may stop part way. The answers are kept in
+# the Actions cache, and the next run with the same model carries on from where it stopped.
+# Each run uploads the answers so far and, once every answer is in, the report.
+
+on:
+  workflow_dispatch:
+    inputs:
+      personas:
+        description: "Made-up people to test: 2 fits a day of the free plan; the full plan is 30"
+        required: true
+        default: "2"
+      model:
+        description: "Groq model (llama-3.1-8b-instant, or openai/gpt-oss-20b)"
+        required: true
+        default: "llama-3.1-8b-instant"
+      max_minutes:
+        description: "Stop starting new calls after this many minutes"
+        required: true
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Two runs at once would share one daily allowance and race on the saved answers.
+  group: appy-live-groq
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: "End to end data science project/appy-personal-agent"
+
+jobs:
+  live:
+    name: Live check (${{ inputs.personas }} people, ${{ inputs.model }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      APPY_MODEL_DIR: ~/.cache/appy/models
+      PERSONAS: ${{ inputs.personas }}
+      MODEL: ${{ inputs.model }}
+      MAX_MINUTES: ${{ inputs.max_minutes }}
+    steps:
+      - name: Check that the key is set
+        working-directory: .
+        run: |
+          if [ -z "$GROQ_API_KEY" ]; then
+            echo "::error::Add a repository secret named GROQ_API_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "End to end data science project/appy-personal-agent/pyproject.toml"
+
+      - name: Install project
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[embed,transformer]"
+
+      - name: Restore downloaded encoders
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/appy/models
+          key: appy-live-encoders-${{ hashFiles('End to end data science project/appy-personal-agent/configs/eval.toml') }}
+          restore-keys: appy-live-encoders-
+
+      - name: Restore answers from earlier runs
+        uses: actions/cache/restore@v4
+        with:
+          path: "End to end data science project/appy-personal-agent/reports/live"
+          key: appy-live-groq-${{ inputs.model }}-${{ github.run_id }}
+          restore-keys: appy-live-groq-${{ inputs.model }}-
+
+      - name: Run the live check
+        run: |
+          set +e
+          appy eval-live --provider groq --model "$MODEL" --personas "$PERSONAS" \
+            --max-minutes "$MAX_MINUTES" --yes
+          code=$?
+          set -e
+          saved=$(cat reports/live/answers-groq-*.jsonl 2>/dev/null | wc -l)
+          if [ "$code" = 0 ]; then
+            cat reports/metrics/live-groq-*.md >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$code" = 2 ] || [ "$code" = 3 ]; then
+            msg="Stopped part way with $saved answers saved (Groq's daily limit or the time limit). Run the workflow again with the same model to carry on."
+            echo "::notice::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          else
+            exit "$code"
+          fi
+
+      - name: Save answers for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: "End to end data science project/appy-personal-agent/reports/live"
+          key: appy-live-groq-${{ inputs.model }}-${{ github.run_id }}
+
+      - name: Upload answers and report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: appy-live-groq-${{ github.run_id }}
+          path: |
+            End to end data science project/appy-personal-agent/reports/live/answers-groq-*.jsonl
+            End to end data science project/appy-personal-agent/reports/metrics/live-groq-*
+          if-no-files-found: ignore
