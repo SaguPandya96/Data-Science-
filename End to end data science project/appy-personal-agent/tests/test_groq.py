@@ -55,6 +55,7 @@ class FakeGroq:
         self.models = models
         self.requests: list[dict[str, Any]] = []
         self.auth: list[str] = []
+        self.agents: list[str] = []
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -81,7 +82,12 @@ class FakeGroq:
 
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "Python-urllib" in self.headers.get("User-Agent", ""):
+                    # What Groq's front door does to Python's default client signature.
+                    self._send((403, {"error": "error code: 1010"}, {}))
+                    return
                 fake.requests.append(body)
+                fake.agents.append(self.headers.get("User-Agent", ""))
                 fake.auth.append(self.headers.get("Authorization", ""))
                 self._send(fake.respond(body))
 
@@ -127,6 +133,7 @@ def test_a_reply_is_text_sent_with_the_key_and_no_randomness(serve):
     assert sent["temperature"] == 0 and sent["max_completion_tokens"] == 300
     assert "tools" not in sent and "reasoning_effort" not in sent
     assert fake.auth == ["Bearer gsk_test"]
+    assert fake.agents[0].startswith("appy-personal-agent/")
 
 
 def test_gpt_oss_thinks_briefly_and_a_cut_answer_says_so(serve):
@@ -322,3 +329,12 @@ def test_cli_without_a_key_says_where_to_get_one(capsys, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     assert main(["eval-live", "--provider", "groq", "--personas", "1", "--yes"]) == 1
     assert "GROQ_API_KEY" in capsys.readouterr().err
+
+
+def test_a_turned_away_client_signature_is_explained(serve, monkeypatch):
+    import appy.model
+
+    fake = serve(lambda body: ok("x"))
+    monkeypatch.setattr(appy.model, "USER_AGENT", "Python-urllib/3.11")
+    with pytest.raises(ModelUnavailableError, match="error code 1010"):
+        fake.model().reply("s", [{"role": "user", "content": "q"}], [])

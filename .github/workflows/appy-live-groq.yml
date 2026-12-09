@@ -103,7 +103,8 @@ jobs:
           fi
 
       - name: Save answers for the next run
-        if: always()
+        # Only when there is something to keep; otherwise the save step warns about a missing path.
+        if: always() && hashFiles('End to end data science project/appy-personal-agent/reports/live/*.jsonl') != ''
         uses: actions/cache/save@v4
         with:
           path: "End to end data science project/appy-personal-agent/reports/live"
