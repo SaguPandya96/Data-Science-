@@ -30,6 +30,9 @@ DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
 GROQ_FALLBACK_MODEL = "openai/gpt-oss-20b"
 GROQ_URL = "https://api.groq.com/openai/v1"
 PROVIDERS = ("anthropic", "ollama", "groq")
+# Python's default User-Agent ("Python-urllib/3.x") is turned away by Groq's front door with
+# HTTP 403 "error code: 1010", so every request names the app instead.
+USER_AGENT = "appy-personal-agent/0.1 (+https://github.com/SaguPandya96/Data-Science-)"
 
 
 @dataclass
@@ -180,7 +183,7 @@ class OllamaModel:
         request = urllib.request.Request(
             self.base_url + path,
             data=data,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
             method="GET" if payload is None else "POST",
         )
         try:
@@ -438,7 +441,12 @@ class GroqModel:
             raise ModelUnavailableError(
                 "Set GROQ_API_KEY to your free Groq key (from console.groq.com) first."
             )
-        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        }
         data = None if payload is None else json.dumps(payload).encode()
         pause = 2.0
         for attempt in range(self.retries + 1):
@@ -484,6 +492,12 @@ class GroqModel:
                     )
                 ):
                     raise ModelUnavailableError(self._model_hint(message)) from error
+                if error.code == 403 and "1010" in message:
+                    raise ModelUnavailableError(
+                        "Groq's network turned the request away (403, error code 1010). "
+                        "That blocks some HTTP clients by their signature; Appy names itself "
+                        "in each request, so if this persists, tell me what you see."
+                    ) from error
                 if error.code >= 500 and attempt < min(self.retries, 3):
                     self.sleep(pause)
                     pause *= 2
