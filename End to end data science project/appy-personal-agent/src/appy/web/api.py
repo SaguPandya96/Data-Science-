@@ -581,8 +581,8 @@ class Api:
         if self.model_factory is None:
             raise ApiError(
                 503,
-                "Chat needs an Anthropic API key, or a free local model: set ANTHROPIC_API_KEY, "
-                "or restart with `appy web --provider ollama`.",
+                "Chat needs a model: set ANTHROPIC_API_KEY, or restart with "
+                "`appy web --provider groq` (free key) or `--provider ollama` (local).",
             )
         message = self._text(body, "message", MAX_CHAT)
         session = str(body.get("session") or "web")[:40]

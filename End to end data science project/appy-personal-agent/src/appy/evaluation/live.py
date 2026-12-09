@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -115,6 +116,10 @@ def planned_calls(personas: int, arms: Sequence[str]) -> int:
     return personas * len(SLOTS) * len(STYLES) * len(arms)
 
 
+class LiveRunStoppedError(RuntimeError):
+    """The run stopped early on purpose; a rerun carries on from the cache."""
+
+
 class AnswerCache:
     """Answers already paid for, keyed by persona, arm and question. Thread-safe."""
 
@@ -125,7 +130,10 @@ class AnswerCache:
         if path is not None and path.exists():
             for line in path.read_text().splitlines():
                 if line.strip():
-                    row = json.loads(line)
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue  # a line cut short when a run was killed; it's asked again
                     self._answers[row["key"]] = row
 
     @staticmethod
@@ -160,7 +168,11 @@ def run_live(
     cache_path: Path | None = None,
     workers: int = 8,
     progress: Callable[[int, int], None] | None = None,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
+    """Run the check. ``deadline`` is a ``time.monotonic()`` time after which no new call
+    starts. When a call fails or the deadline passes, no further calls are made and the
+    error is raised; the answers saved so far stay in the cache for the next run."""
     config = load_config(config_path)
     plan = config["live"]
     personas = personas or plan["personas"]
@@ -211,6 +223,7 @@ def run_live(
 
     done = 0
     lock = threading.Lock()
+    failure: list[BaseException] = []
 
     def answer(job: tuple[Persona, Retriever, str, Probe, str]) -> dict[str, Any]:
         nonlocal done
@@ -218,7 +231,21 @@ def run_live(
         key = AnswerCache.key(persona.persona_id, arm.name, probe.question, model_name)
         row = cache.get(key)
         if row is None:
-            reply = model.reply(ANSWER_SYSTEM, [{"role": "user", "content": prompt}], [])
+            # Once one call has failed (a daily limit, say), the rest would fail too.
+            if failure:
+                raise failure[0]
+            if deadline is not None and time.monotonic() >= deadline:
+                with lock:
+                    if not failure:
+                        failure.append(LiveRunStoppedError("the time budget for this run ran out"))
+                raise failure[0]
+            try:
+                reply = model.reply(ANSWER_SYSTEM, [{"role": "user", "content": prompt}], [])
+            except Exception as error:
+                with lock:
+                    if not failure:
+                        failure.append(error)
+                raise
             text = " ".join(b["text"] for b in reply.content if b.get("type") == "text")
             row = {
                 "key": key,
