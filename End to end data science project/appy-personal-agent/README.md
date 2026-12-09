@@ -33,7 +33,8 @@ python -m pip install -e . && appy web --demo --open
 That opens Appy in your browser at `http://127.0.0.1:8765/` with a made-up user, kept in
 `~/.appy/demo.db` so it never mixes with your own data. Drop `--demo` to use your own.
 Everything works without a key except chat; `export ANTHROPIC_API_KEY=...` first to talk
-to it. `appy web --host 0.0.0.0` prints a private link for your phone on the same Wi-Fi.
+to it, or chat for free with an open model on your own computer (see
+[A free local model](#a-free-local-model)). `appy web --host 0.0.0.0` prints a private link for your phone on the same Wi-Fi.
 [docs/WEB.md](docs/WEB.md) walks through each screen.
 
 ## What Appy does
@@ -592,7 +593,36 @@ python scripts/run_round18.py            # round 18 (other rerankers; downloads 
 python scripts/question_breakdown.py     # round 1 hit rate per question wording
 appy eval-live --personas 10 --yes       # trial run of the end-to-end check (costs money)
 appy eval-live --yes                     # the planned run: 30 users, 6 methods
+appy eval-live --provider ollama --personas 10 --yes   # the same check, free, on a local model
 ```
+
+### A free local model
+
+Chat and the end-to-end check can use an open model served on your own computer by
+[Ollama](https://ollama.com) instead of Claude. It needs no key, costs nothing and sends
+nothing off the machine. Claude stays the default; add `--provider ollama` to use it.
+
+```bash
+ollama pull qwen3:4b-instruct            # about 2.5 GB, once
+appy chat --provider ollama
+appy web --provider ollama
+appy eval-live --provider ollama         # shows the number of calls, runs nothing
+appy eval-live --provider ollama --personas 10 --yes
+```
+
+The default is `qwen3:4b-instruct`: small enough for an ordinary laptop, good at following
+instructions and calling tools for its size, and without the slow "thinking" step of the
+plain `qwen3` tags. `--model llama3.2:3b` (2 GB) is lighter and a little faster; any model
+you have pulled works. Appy talks to `http://localhost:11434`; set `APPY_OLLAMA_URL` (or
+Ollama's own `OLLAMA_HOST`) if yours runs elsewhere.
+
+Each model keeps its own answers and reports: `reports/live/answers-ollama-qwen3-4b-instruct.jsonl`
+and `reports/metrics/live-ollama-qwen3-4b-instruct.md`, next to Claude's `answers.jsonl` and
+`live.md`, so nothing mixes. These results measure Appy with that open model, not with
+Claude, and a 4-billion-parameter model answers less well, so expect lower accuracy for every
+method; what carries over is how the methods compare with each other. On a laptop CPU each
+answer takes a few seconds, so the 10-person trial (1,920 answers) takes a few hours; the run
+can be stopped and rerun, and picks up where it stopped. Web search is Claude-only.
 
 The brief, memory view, approvals and the whole test suite work without a key. Chat uses
 Claude through the Anthropic SDK with adaptive thinking, prompt caching, server-side
