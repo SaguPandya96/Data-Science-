@@ -17,9 +17,11 @@ appy web                    # your own data, in ~/.appy/appy.db (or APPY_DB)
 | `--open` | Opens the page in your browser. |
 | `--port 8765` | The port to listen on. |
 | `--host 0.0.0.0` | Listens on your network so a phone on the same Wi-Fi can use it (see below). |
-| `--model`, `--effort` | The Claude model and effort for chat, as in `appy chat`. |
+| `--provider ollama` | Chat with a free open model on this computer instead of Claude (see the README). |
+| `--model`, `--effort` | The model and effort for chat, as in `appy chat`. |
 
-Chat needs `ANTHROPIC_API_KEY`. Everything else, including approvals, works without one.
+Chat needs `ANTHROPIC_API_KEY`, or `--provider ollama` with Ollama running and the model
+pulled. Everything else, including approvals, works without either.
 Connections (Gmail, Google Calendar, Slack, documents) are turned on the same way as for the
 command line; see [CONNECTORS.md](CONNECTORS.md). **Sync** at the top of the page reads
 what is connected, then scans your mail again for promises, receipts and bookings.

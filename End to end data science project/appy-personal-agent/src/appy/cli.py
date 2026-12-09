@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -43,11 +44,13 @@ from appy import approvals
 from appy.clock import SystemClock
 from appy.db import connect
 from appy.memory.store import MemoryStore
+from appy.model import DEFAULT_MODEL, DEFAULT_OLLAMA_MODEL, PROVIDERS
 from appy.settings import default_db, default_outbox, setting
 from appy.tools.registry import ToolContext
 
 DEFAULT_DB = Path(setting("DB", str(default_db())))
 ROOT = Path(__file__).resolve().parents[2]
+LIVE_DIR = ROOT / "reports" / "live"
 
 
 def _ctx(conn: sqlite3.Connection) -> ToolContext:
@@ -60,17 +63,20 @@ def cmd_chat(args: argparse.Namespace) -> int:
 
     from appy.agent import Agent
     from appy.connectors import load_services
-    from appy.model import ClaudeModel, api_key_available
+    from appy.model import ModelUnavailableError, OllamaModel, api_key_available, make_model
 
-    if not api_key_available():
+    if args.provider == "anthropic" and not api_key_available():
         print("Set ANTHROPIC_API_KEY (or run `ant auth login`) to chat.", file=sys.stderr)
+        print("Or chat with a free local model: `appy chat --provider ollama`.", file=sys.stderr)
+    model = make_model(args.provider, args.model, effort=args.effort)
+    if isinstance(model, OllamaModel):
+        try:
+            model.check()
+        except ModelUnavailableError as error:
+            print(error, file=sys.stderr)
+            return 1
     conn = connect(args.db)
-    agent = Agent(
-        conn,
-        ClaudeModel(model=args.model, effort=args.effort),
-        SystemClock(),
-        services=load_services(),
-    )
+    agent = Agent(conn, model, SystemClock(), services=load_services())
     print("Appy is listening. /brief, /memories, /approvals, /quit\n")
     while True:
         try:
@@ -104,6 +110,10 @@ def cmd_chat(args: argparse.Namespace) -> int:
         except anthropic.APIError as error:
             print(f"(API error on that message: {error})\n", file=sys.stderr)
             del agent.messages[start:]  # roll back the unfinished turn; history stays valid
+            continue
+        except ModelUnavailableError as error:
+            print(f"({error})\n", file=sys.stderr)
+            del agent.messages[start:]
             continue
         for result in turn.tool_results:
             flag = " (error)" if result.is_error else ""
@@ -574,7 +584,7 @@ def cmd_web(args: argparse.Namespace) -> int:
 
     from appy.connectors import load_services
     from appy.demo import seed_if_empty
-    from appy.model import ClaudeModel, Model, api_key_available
+    from appy.model import Model, ModelUnavailableError, OllamaModel, api_key_available, make_model
     from appy.web.api import Api
     from appy.web.server import Config, make_server
 
@@ -586,12 +596,27 @@ def cmd_web(args: argparse.Namespace) -> int:
         seed_if_empty(connect(db), SystemClock())
 
     def model() -> Model:
-        return ClaudeModel(model=args.model, effort=args.effort)
+        return make_model(args.provider, args.model, effort=args.effort)
+
+    chat_note = ""
+    if args.provider == "ollama":
+        try:
+            OllamaModel(args.model or DEFAULT_OLLAMA_MODEL).check()
+            chat_ready = True
+        except ModelUnavailableError as error:
+            chat_ready, chat_note = False, f"Chat is off: {error}"
+    else:
+        chat_ready = api_key_available()
+        if not chat_ready:
+            chat_note = (
+                "Chat is off until ANTHROPIC_API_KEY is set, or run with `--provider ollama` "
+                "for a free local model; everything else works."
+            )
 
     config = Config(host=args.host, port=args.port)
     if not config.local_only:
         config.access_key = secrets.token_urlsafe(18)
-    api = Api(db, services=load_services(), model_factory=model if api_key_available() else None)
+    api = Api(db, services=load_services(), model_factory=model if chat_ready else None)
     try:
         server = make_server(api, config)
     except OSError as error:
@@ -605,8 +630,8 @@ def cmd_web(args: argparse.Namespace) -> int:
         url = f"http://{host}:{config.port}/?key={config.access_key}"
     print(f"Appy is open at {url}")
     print(f"Data: {db}" + ("  (the made-up demo user)" if args.demo else ""))
-    if not api_key_available():
-        print("Chat is off until ANTHROPIC_API_KEY is set; everything else works.")
+    if chat_note:
+        print(chat_note)
     if not config.local_only:
         print("Anyone on this network with that link can use Appy. Keep the key private.")
     print("Press Ctrl+C to stop.")
@@ -645,47 +670,75 @@ def cmd_eval(args: argparse.Namespace) -> int:
 def cmd_eval_live(args: argparse.Namespace) -> int:
     from appy.evaluation.benchmark import load_config
     from appy.evaluation.live import planned_calls, run_live, to_markdown
-    from appy.model import ClaudeModel
+    from appy.model import (
+        ClaudeModel,
+        Model,
+        ModelUnavailableError,
+        OllamaModel,
+        model_label,
+    )
 
     plan = load_config(args.config)["live"]
     personas = args.personas or plan["personas"]
     arms = args.arms.split(",") if args.arms else plan["arms"]
-    model_name = args.model or plan["model"]
-    cache = Path(args.cache)
+    local = args.provider == "ollama"
+    model_name = args.model or (DEFAULT_OLLAMA_MODEL if local else plan["model"])
+    label = model_label(args.provider, model_name)
+    # Each model gets its own answer cache and report files, so results never mix.
+    suffix = "" if not local else "-" + re.sub(r"[^A-Za-z0-9.]+", "-", label).strip("-")
+    cache = Path(args.cache) if args.cache else LIVE_DIR / f"answers{suffix}.jsonl"
+    workers = args.workers or (1 if local else 8)
+    calls = planned_calls(personas, arms)
+    kind = "calls, free on this computer," if local else "API calls"
     print(
-        f"Up to {planned_calls(personas, arms):,} API calls to {model_name} "
-        f"({personas} personas, {len(arms)} arms). Answers already in {cache} are reused."
+        f"Up to {calls:,} {kind} to {label} ({personas} personas, {len(arms)} arms). "
+        f"Answers already in {cache} are reused."
     )
+    if local:
+        print("Results measure Appy with this open model, not with Claude.")
     if not args.yes:
-        print("Re-run with --yes to spend that.")
+        print("Re-run with --yes to run it." if local else "Re-run with --yes to spend that.")
         return 1
 
     def progress(done: int, total: int) -> None:
-        if done % 200 == 0 or done == total:
+        if done % (25 if local else 200) == 0 or done == total:
             print(f"  {done:,} / {total:,}", flush=True)
 
-    model = ClaudeModel(
-        model=model_name,
-        effort=plan["effort"],
-        web_search=False,
-        max_tokens=2000,
-        cache_conversation=False,  # one question per call, so nothing after it is reused
-    )
-    results = run_live(
-        args.config,
-        model,
-        model_name=model_name,
-        personas=personas,
-        arms=arms,
-        cache_path=cache,
-        workers=args.workers,
-        progress=progress,
-    )
+    model: Model
+    if local:
+        model = OllamaModel(model_name, max_tokens=300)
+        try:
+            model.check()
+        except ModelUnavailableError as error:
+            print(error, file=sys.stderr)
+            return 1
+    else:
+        model = ClaudeModel(
+            model=model_name,
+            effort=plan["effort"],
+            web_search=False,
+            max_tokens=2000,
+            cache_conversation=False,  # one question per call, so nothing after it is reused
+        )
+    try:
+        results = run_live(
+            args.config,
+            model,
+            model_name=label,
+            personas=personas,
+            arms=arms,
+            cache_path=cache,
+            workers=workers,
+            progress=progress,
+        )
+    except ModelUnavailableError as error:
+        print(f"Stopped: {error} Answers so far are saved; rerun to carry on.", file=sys.stderr)
+        return 1
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "live.json").write_text(json.dumps(results, indent=2) + "\n")
-    markdown = to_markdown(results, model_name)
-    (out / "live.md").write_text(markdown)
+    (out / f"live{suffix}.json").write_text(json.dumps(results, indent=2) + "\n")
+    markdown = to_markdown(results, label)
+    (out / f"live{suffix}.md").write_text(markdown)
     print(markdown)
     return 0
 
@@ -697,8 +750,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", default=str(DEFAULT_DB), help="database file (env APPY_DB)")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    provider_help = "anthropic (Claude, needs a key) or ollama (a free open model on this computer)"
+    model_help = f"default: {DEFAULT_MODEL} for anthropic, {DEFAULT_OLLAMA_MODEL} for ollama"
+
     chat = sub.add_parser("chat", help="talk to Appy")
-    chat.add_argument("--model", default="claude-opus-5-5")
+    chat.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
+    chat.add_argument("--model", help=model_help)
     chat.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
     chat.set_defaults(func=cmd_chat)
 
@@ -707,7 +764,8 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--port", type=int, default=8765)
     web.add_argument("--demo", action="store_true", help="explore with a made-up user")
     web.add_argument("--open", action="store_true", help="open it in your browser")
-    web.add_argument("--model", default="claude-opus-5-5")
+    web.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
+    web.add_argument("--model", help=model_help)
     web.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
     web.set_defaults(func=cmd_web)
 
@@ -826,14 +884,18 @@ def build_parser() -> argparse.ArgumentParser:
     live = sub.add_parser("eval-live", help="end-to-end check with Claude (costs money)")
     live.add_argument("--personas", type=int, help="default: configs/eval.toml [live]")
     live.add_argument("--arms", help="comma-separated; default: configs/eval.toml [live]")
-    live.add_argument("--model", help="default: configs/eval.toml [live]")
-    live.add_argument("--workers", type=int, default=8, help="parallel API calls")
+    live.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
+    live.add_argument(
+        "--model",
+        help=f"default: configs/eval.toml [live] for anthropic, {DEFAULT_OLLAMA_MODEL} for ollama",
+    )
+    live.add_argument("--workers", type=int, help="parallel calls; default 8, or 1 for ollama")
     live.add_argument("--config", default=config)
     live.add_argument("--out", default=str(ROOT / "reports" / "metrics"))
     live.add_argument(
         "--cache",
-        default=str(ROOT / "reports" / "live" / "answers.jsonl"),
-        help="every answer is saved here; a rerun reuses them instead of paying again",
+        help="every answer is saved here, one file per model; a rerun reuses them instead of "
+        "paying again (default: reports/live/answers.jsonl, or answers-ollama-MODEL.jsonl)",
     )
     live.add_argument("--yes", action="store_true", help="confirm the API spend")
     live.set_defaults(func=cmd_eval_live)

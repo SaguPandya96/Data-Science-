@@ -480,11 +480,10 @@ class Api:
     # --- settings and memory -------------------------------------------------------------
 
     def settings(self, *, query: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
-        from appy.model import api_key_available
-
         return {
             "connections": [c.__dict__ for c in self.services.status()],
-            "chat_ready": bool(self.model_factory) and api_key_available(),
+            # `appy web` passes a model only when chat can work: a key, or a local model.
+            "chat_ready": bool(self.model_factory),
             "prefs": prefs.all_values(self.conn),
             "style": style.profile(self.conn).as_dict(),
             "documents": knowledge.stats(self.conn),
@@ -582,7 +581,8 @@ class Api:
         if self.model_factory is None:
             raise ApiError(
                 503,
-                "Chat needs an Anthropic API key. Set ANTHROPIC_API_KEY and restart `appy web`.",
+                "Chat needs an Anthropic API key, or a free local model: set ANTHROPIC_API_KEY, "
+                "or restart with `appy web --provider ollama`.",
             )
         message = self._text(body, "message", MAX_CHAT)
         session = str(body.get("session") or "web")[:40]

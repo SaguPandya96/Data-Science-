@@ -235,6 +235,7 @@ correct. Unknown tools are rejected the same way.
 | Model cache | `~/.cache/appy/models` | `APPY_MODEL_DIR` |
 | Forbid model downloads | off | `APPY_OFFLINE=1` |
 | Credentials | `ANTHROPIC_API_KEY` or an `ant auth login` profile | Environment |
+| Local open model | `--provider ollama`, default `qwen3:4b-instruct` at `localhost:11434` | `--model`, `APPY_OLLAMA_URL` |
 
 ## 8. Operations
 
