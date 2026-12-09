@@ -24,9 +24,10 @@ DEFAULT_MODEL = "claude-opus-5-5"
 # instructions and calls tools well for its size, and has no slow "thinking" phase.
 DEFAULT_OLLAMA_MODEL = "qwen3:4b-instruct"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
-# Meta's Llama 3.1 8B on Groq: fast, no "thinking" tokens to pay out of the daily allowance,
-# and the most generous free limits Groq has offered for a Llama model.
-DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
+# OpenAI's open gpt-oss-20b on Groq: on the free plan, where Groq's Llama 3.1 8B no longer
+# is for every account (the first Groq run was refused it in December 2026). It "thinks"
+# briefly before answering, which counts against the daily token allowance.
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 GROQ_FALLBACK_MODEL = "openai/gpt-oss-20b"
 GROQ_URL = "https://api.groq.com/openai/v1"
 PROVIDERS = ("anthropic", "ollama", "groq")

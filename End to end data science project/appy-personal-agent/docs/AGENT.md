@@ -236,7 +236,7 @@ correct. Unknown tools are rejected the same way.
 | Forbid model downloads | off | `APPY_OFFLINE=1` |
 | Credentials | `ANTHROPIC_API_KEY` or an `ant auth login` profile | Environment |
 | Local open model | `--provider ollama`, default `qwen3:4b-instruct` at `localhost:11434` | `--model`, `APPY_OLLAMA_URL` |
-| Free cloud model | `--provider groq`, default `llama-3.1-8b-instant` | `GROQ_API_KEY`, `--model` |
+| Free cloud model | `--provider groq`, default `openai/gpt-oss-20b` | `GROQ_API_KEY`, `--model` |
 
 ## 8. Operations
 

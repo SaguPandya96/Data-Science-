@@ -1583,3 +1583,45 @@ Things to keep in mind:
   set also proved harder than the last few: the old reranker scored 88.5% on it against
   89.5% on `HOLDOUT10` and 93.0% on `HOLDOUT9` (with the same int8 encoder).
 - **`HOLDOUT11` has now been used.** A further round needs a new held-out set.
+
+## Round 3 on a free open model: answer instructions
+
+Round 3 was meant to run on Claude; no paid key was available, so it ran on Groq's free
+plan instead. The first complete run (December 2026) used `openai/gpt-oss-20b`, two
+personas, the round 2 held-out wordings and answer instructions now called `v1`:
+
+| Arm | Correct | Direct | Indirect | Stale answers |
+| --- | --- | --- | --- | --- |
+| `recent` | 3.1% | 6.2% | 0.0% | 0.0% |
+| `lexical` | 20.3% | 37.5% | 3.1% | 7.8% |
+| `transformer` | 46.9% | 78.1% | 15.6% | 4.7% |
+| `appy+transformer` | 67.2% | 90.6% | 43.8% | 0.0% |
+| `full` | 56.2% | 81.2% | 31.2% | 3.1% |
+| `appy+rerank` | 67.2% | 93.8% | 40.6% | 0.0% |
+
+The pass rule held: `appy+rerank` beat `transformer` by +20.3 points. With two personas
+the bootstrap intervals mean little; the run is a first look, not the trial.
+
+Indirect wordings were the weak spot by far. Offline, the shipped retriever shows the
+right memory for most of them, so the gap pointed at the answer step: the sample showed
+the model replying "I don't know" to a hinting question whose answer was in the prompt.
+`v1` told it to say it didn't know whenever the memories "don't contain the answer", and
+a question that asks for a decision or a suggestion never has its answer spelled out.
+
+**The change, made after seeing these results.** The `v2` instructions tell the model
+that many questions only hint at what they need, to answer by stating the saved detail
+that bears on the question even when asked for a decision or suggestion, that the newest
+of two disagreeing memories is current, and to say it doesn't know only when no memory
+bears on the question. The wording is general and quotes no benchmark question, but it
+was written knowing which wordings had failed, so a gain on these same questions is
+evidence, not proof. The agent's own system prompt got the same advice.
+
+**What the next run reports.** Answers are cached per instructions version (`v1` answers
+keep their original keys), so the next run on the same model and personas answers every
+question again under `v2` and sets the result against the cached `v1` answers, paired on
+the same questions, for free. Each run now also reports, per arm and wording, how often
+the memory holding the answer was in the prompt and how often the model then answered
+correctly, lists every `appy+rerank` answer marked wrong although its memory was shown,
+and counts answers cut off at the length limit. That separates retrieval misses from
+answer misses, and checks the grader by eye.
+

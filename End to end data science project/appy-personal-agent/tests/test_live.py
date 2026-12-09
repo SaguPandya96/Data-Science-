@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from appy.cli import main
+from appy.evaluation.answer_prompts import ANSWER_PROMPT, ANSWER_PROMPTS
 from appy.evaluation.benchmark import load_config
 from appy.evaluation.live import (
     AnswerCache,
@@ -28,16 +29,18 @@ class EchoModel:
 
     def __init__(self) -> None:
         self.calls = 0
+        self.systems: set[str] = set()
         self._lock = threading.Lock()
 
     def reply(self, system, messages, tools):  # type: ignore[no-untyped-def]
         with self._lock:
             self.calls += 1
+            self.systems.add(system)
         lines = [line for line in messages[0]["content"].splitlines() if line.startswith("- #")]
         return text(" ".join(lines) or "I don't know.")
 
 
-def _run(model: EchoModel, cache: Path, arms: list[str]) -> dict:
+def _run(model, cache: Path, arms: list[str], prompt: str = ANSWER_PROMPT) -> dict:  # type: ignore[no-untyped-def]
     return run_live(
         CONFIG,
         model,
@@ -49,6 +52,7 @@ def _run(model: EchoModel, cache: Path, arms: list[str]) -> dict:
         reranker=OverlapReranker(),
         cache_path=cache,
         workers=4,
+        prompt=prompt,
     )
 
 
@@ -131,3 +135,62 @@ def test_rerank_arm_needs_the_reranker(tmp_path):
             transformer=HashingEmbedder(64),
             cache_path=tmp_path / "a.jsonl",
         )
+
+
+class SilentModel(EchoModel):
+    """Spends its whole budget and says nothing, like a reasoning model cut off."""
+
+    def reply(self, system, messages, tools):  # type: ignore[no-untyped-def]
+        super().reply(system, messages, tools)
+        reply = text("")
+        reply.stop_reason = "max_tokens"
+        return reply
+
+
+def test_cache_keys_keep_the_first_runs_answers():
+    # The first Groq run cached "v1" answers before prompts had versions.
+    assert AnswerCache.key(1, "full", "q?", "m", "v1") == "m|1|full|q?"
+    assert AnswerCache.key(1, "full", "q?", "m", "v2") == "m|1|full|q?|v2"
+    assert ANSWER_PROMPT == "v2"
+
+
+def test_the_model_gets_the_chosen_prompt(tmp_path):
+    model = EchoModel()
+    _run(model, tmp_path / "a.jsonl", ["recent"], prompt="v1")
+    assert model.systems == {ANSWER_PROMPTS["v1"]}
+    with pytest.raises(ValueError, match="unknown prompt"):
+        _run(EchoModel(), tmp_path / "a.jsonl", ["recent"], prompt="v9")
+
+
+def test_a_new_prompt_is_compared_with_cached_answers_for_free(tmp_path):
+    cache = tmp_path / "answers.jsonl"
+    arms = ["recent", "appy+rerank"]
+    first = _run(EchoModel(), cache, arms, prompt="v1")
+    assert first["earlier_prompts"] == {}  # nothing under v2 yet
+
+    model = EchoModel()
+    results = _run(model, cache, arms)
+    assert model.calls == planned_calls(2, arms)  # v1 answers don't count as v2's
+    diff = results["earlier_prompts"]["v1"]
+    assert set(diff) == set(arms)
+    # The echo model ignores its instructions, so the prompts score the same.
+    assert diff["appy+rerank"]["all"]["mean"] == 0
+    assert "Prompt `v2` minus prompt `v1`" in to_markdown(results, "echo")
+
+
+def test_misses_are_put_down_to_retrieval_or_the_answer(tmp_path):
+    results = _run(EchoModel(), tmp_path / "a.jsonl", ["recent", "appy+rerank"])
+    diagnosis = results["diagnosis"]
+    appy, recent = diagnosis["appy+rerank"]["all"], diagnosis["recent"]["all"]
+    assert appy["shown"] > recent["shown"]
+    assert 0 <= appy["correct_when_shown"] <= 1
+    assert results["cut_off"] == {"recent": 0, "appy+rerank": 0}
+    for miss in results["missed_when_shown"]:
+        assert set(miss) == {"style", "question", "expected", "answer"}
+    assert "Retrieval or answer?" in to_markdown(results, "echo")
+
+
+def test_cut_off_answers_are_counted(tmp_path):
+    results = _run(SilentModel(), tmp_path / "a.jsonl", ["recent"])
+    assert results["cut_off"] == {"recent": 64}
+    assert results["accuracy"]["recent"]["all"]["correct"]["mean"] == 0

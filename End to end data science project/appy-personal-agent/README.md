@@ -611,10 +611,10 @@ appy eval-live --provider groq --personas 2 --yes
 appy chat --provider groq
 ```
 
-The default is Meta's `llama-3.1-8b-instant`: fast, with no "thinking" tokens to spend out
-of the daily allowance, and the largest free limits Groq has listed for a Llama model. If
-Groq won't serve it to your account, Appy says so and suggests `--model openai/gpt-oss-20b`,
-which Groq's own rate-limit page lists on the free plan.
+The default is OpenAI's open `openai/gpt-oss-20b`, which Groq's own rate-limit page lists on
+the free plan. It "thinks" briefly before each answer, and those tokens count against the
+daily allowance. Meta's `llama-3.1-8b-instant` uses fewer tokens, but Groq doesn't offer it
+to every free account; if Groq won't serve a model to yours, Appy says so.
 
 The free plan caps calls and tokens per minute and per day. Appy spaces its calls out, waits
 out a per-minute limit and retries, and stops cleanly when a daily limit runs out. Every
@@ -635,6 +635,22 @@ request.
 3. When it finishes, the report is on the run's summary page and in its artifact. If Groq's
    daily limit stopped it, run it again the next day with the same model: it keeps the answers
    from earlier runs (for up to a week between runs) and carries on.
+
+**Reading the report.** Besides how often each method's answers were right, the report shows,
+for each method, how often the memory holding the answer was in the prompt and how often the
+model then used it, so a wrong answer can be put down to retrieval or to the model. It lists
+every answer Appy got wrong although the right memory was shown, and counts answers that came
+back empty or hit the length limit. When answers under an earlier version of the answer
+instructions (`--prompt`) are already saved for the same questions, it also shows how the
+current version compares, at no extra cost.
+
+The first Groq run, on `openai/gpt-oss-20b` with two people, answered 67.2% of questions
+correctly with Appy's memory (93.8% of direct questions, 40.6% of questions that only hint
+at their topic), against 46.9% for transformer search and 56.2% for pasting in every memory.
+Offline, Appy shows the right memory for most hinting questions, so many of those misses look
+like the model answering "I don't know" with the answer in front of it; the next run's report
+says how many. The answer instructions were rewritten for that (version `v2`, now the default, and the same advice
+in the agent's own instructions); see the analysis plan.
 
 ### A free local model
 
@@ -657,7 +673,7 @@ you have pulled works. Appy talks to `http://localhost:11434`; set `APPY_OLLAMA_
 Ollama's own `OLLAMA_HOST`) if yours runs elsewhere.
 
 Each model keeps its own answers and reports: `reports/live/answers-ollama-qwen3-4b-instruct.jsonl`
-and `reports/metrics/live-ollama-qwen3-4b-instruct.md` (or `...-groq-llama-3.1-8b-instant...`),
+and `reports/metrics/live-ollama-qwen3-4b-instruct.md` (or `...-groq-openai-gpt-oss-20b...`),
 next to Claude's `answers.jsonl` and `live.md`, so nothing mixes. Results from an open model,
 local or on Groq, measure Appy with that model, not with Claude, and a 4-billion-parameter model answers less well, so expect lower accuracy for every
 method; what carries over is how the methods compare with each other. On a laptop CPU each

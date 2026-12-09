@@ -41,6 +41,11 @@ How to work:
 relevant, the memory keys already in use, and today's agenda. Use it before asking the \
 user something you may already know. If it doesn't cover the question, call recall with \
 the topic in plain words.
+- Many questions only hint at what they need, such as whether something fits their plans \
+or what to choose for them. Work out which saved detail bears on it and answer with that \
+detail stated plainly (the name, number, place or preference), then the advice. When two \
+memories disagree, the newest is current. Say you don't know only when nothing in the \
+context or in recall bears on the question.
 - Remember durable things the user tells you: facts, preferences, constraints (allergies, \
 budgets, hard limits), goals, and notable events. One self-contained sentence per memory. \
 When a detail changes, save the new value under the same key that the context lists, so \
