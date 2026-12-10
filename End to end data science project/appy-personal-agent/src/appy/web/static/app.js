@@ -493,6 +493,57 @@ function newSession() {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/* On the test server each tester chats with their own free Groq key. It is kept in this
+   browser only and sent with each chat message, never saved on the server. */
+const KEY_STORE = "appy-groq-key";
+
+function groqKey() {
+  try {
+    return localStorage.getItem(KEY_STORE) || "";
+  } catch {
+    return "";
+  }
+}
+
+function setGroqKey(key) {
+  try {
+    if (key) localStorage.setItem(KEY_STORE, key);
+    else localStorage.removeItem(KEY_STORE);
+  } catch {
+    /* storage can be off */
+  }
+}
+
+function keyForm(onSaved) {
+  const input = h("input", {
+    type: "password", id: "groq-key", autocomplete: "off", spellcheck: "false",
+    placeholder: "gsk_...", "aria-describedby": "groq-key-hint",
+  });
+  const save = h("button", { class: "btn primary", type: "submit" }, "Save key");
+  return h("form", {
+    class: "stack",
+    onsubmit: (event) => {
+      event.preventDefault();
+      const key = input.value.trim();
+      if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) {
+        toast("That doesn't look like a Groq key. Copy it again from Groq.", "error");
+        return;
+      }
+      setGroqKey(key);
+      toast("Key saved in this browser.");
+      onSaved();
+    },
+  },
+  h("div", { class: "field" },
+    h("label", { for: "groq-key", text: "Your Groq key" }),
+    input,
+    h("p", { class: "hint", id: "groq-key-hint" },
+      "Free, no card needed: sign up at ",
+      h("a", { href: "https://console.groq.com/keys", target: "_blank", rel: "noopener noreferrer" }, "console.groq.com/keys"),
+      ", choose Create API Key and paste it here. It stays in this browser and is sent only with your chat messages.")),
+  h("div", { class: "actions" }, save));
+}
+
 function loadChat() {
   try {
     return JSON.parse(sessionStorage.getItem("appy-chat") || "null") || { session: newSession(), log: [] };
@@ -560,6 +611,11 @@ VIEWS.chat = async () => {
   const settings = await api("/api/settings");
   const view = h("div", { class: "view chat" });
   view.append(pageHead("Chat", { lede: "Ask Appy anything about your day. Anything it wants to send waits in Approvals." }));
+  if (settings.own_key && !groqKey()) {
+    view.append(card("Add your Groq key to chat", "chat", keyForm(rerender),
+      { sub: "Everything else in Appy works without one." }));
+    return view;
+  }
   if (!settings.chat_ready) {
     view.append(h("div", { class: "card" },
       empty("chat", "Chat needs a model",
@@ -606,7 +662,9 @@ VIEWS.chat = async () => {
     button.disabled = true;
     let entry;
     try {
-      const reply = await api("/api/chat", { message, session: chatState.session });
+      const body = { message, session: chatState.session };
+      if (settings.own_key) body.groq_key = groqKey();
+      const reply = await api("/api/chat", body);
       entry = { role: "appy", text: reply.text || "(no reply)", approvals: reply.approvals };
       if (reply.approvals.length) refreshBadges();
     } catch (error) {
@@ -1252,14 +1310,49 @@ const PREFS = [
 VIEWS.settings = async () => {
   const data = await api("/api/settings");
   const view = h("div", { class: "view" });
-  view.append(pageHead("Settings", { lede: "Appy runs on this computer. Your data stays in one file here." }));
+  view.append(pageHead("Settings", {
+    lede: data.own_key
+      ? "This is a test copy of Appy with a made-up user, just for you. Nothing is connected and nothing is sent. The test server may wipe it when it restarts."
+      : "Appy runs on this computer. Your data stays in one file here.",
+  }));
 
   const theme = currentTheme();
   view.append(card("Appearance", "sun", h("div", { class: "radio-cards", role: "radiogroup", "aria-label": "Theme" },
     [["system", "System", "system"], ["light", "Light", "sun"], ["dark", "Dark", "moon"]].map(([id, title, ic]) => h("label", {},
       h("input", { type: "radio", name: "theme", value: id, checked: theme === id, onchange: () => setTheme(id) }), icon(ic), title)))));
 
-  view.append(card("Connections", "refresh", h("ul", { class: "list" }, [
+  if (data.own_key) {
+    const saved = groqKey();
+    view.append(card("Chat", "chat", saved
+      ? h("div", { class: "stack" },
+          h("p", { class: "muted small", text: `Your Groq key ending in ${saved.slice(-4)} is saved in this browser.` }),
+          h("div", { class: "actions" }, h("button", {
+            class: "btn ghost small", type: "button",
+            onclick: () => { setGroqKey(""); toast("Key removed from this browser."); rerender(); },
+          }, "Remove key")))
+      : keyForm(rerender),
+    { sub: "Chat runs on Groq's free plan, with your own key." }));
+    view.append(card("Start over", "refresh", h("div", { class: "stack" },
+      h("p", { class: "muted small", text: "Throw away your changes and get a fresh copy of the made-up user." }),
+      h("div", { class: "actions" }, h("button", {
+        class: "btn ghost small", type: "button",
+        onclick: async (event) => {
+          const button = event.currentTarget;
+          const ok = await confirmAction({ title: "Start over?", body: ["Your tasks, approvals, memories and chats in this copy are deleted."], ok: "Start over", danger: true });
+          if (ok) await withBusy(button, async () => {
+            await api("/api/reset", {});
+            chatState.log = [];
+            chatState.session = newSession();
+            saveChat();
+            toast("Fresh copy ready.");
+            refreshBadges();
+            rerender();
+          });
+        },
+      }, "Start over")))));
+  }
+
+  if (!data.own_key) view.append(card("Connections", "refresh", h("ul", { class: "list" }, [
     ...data.connections.map((c) => h("li", { class: "row" },
       h("span", { class: "dot" + (c.status === "on" ? " on" : ""), style: "margin-top: 8px", "aria-hidden": "true" }),
       h("div", { class: "row-main" }, h("div", { class: "row-title", text: c.name }), h("div", { class: "row-meta", text: c.detail })),

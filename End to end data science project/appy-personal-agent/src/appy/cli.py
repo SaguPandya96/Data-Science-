@@ -596,6 +596,9 @@ def cmd_web(args: argparse.Namespace) -> int:
     from appy.web.api import Api
     from appy.web.server import Config, make_server
 
+    if args.hosted:
+        return _serve_hosted(args)
+
     db = Path(args.db).expanduser()
     if args.demo:
         if args.db == str(DEFAULT_DB):  # never mix the made-up user into your real data
@@ -649,6 +652,53 @@ def cmd_web(args: argparse.Namespace) -> int:
     print("Press Ctrl+C to stop.")
     if args.open:
         webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+    return 0
+
+
+def _serve_hosted(args: argparse.Namespace) -> int:
+    """The test server: a made-up user per visitor, chat on each visitor's own Groq key."""
+    from appy.model import DEFAULT_GROQ_MODEL, GroqModel, Model
+    from appy.web.hosted import DEFAULT_LIMIT, Sandboxes
+    from appy.web.server import Config, make_server
+
+    model_name = args.model or setting("GROQ_MODEL") or DEFAULT_GROQ_MODEL
+
+    def key_model(key: str) -> Model:
+        # One tester's chat at a time per copy; long waits are cut short, as people wait.
+        return GroqModel(model_name, api_key=key, retries=2, longest_wait=20.0)
+
+    folder = Path(setting("DATA_DIR") or "~/.appy/testers").expanduser()
+    try:
+        limit = int(setting("MAX_TESTERS") or DEFAULT_LIMIT)
+    except ValueError:
+        print("APPY_MAX_TESTERS must be a whole number.", file=sys.stderr)
+        return 1
+    sandboxes = Sandboxes(folder, key_model=key_model, limit=limit)
+    hosts = [h.strip() for h in setting("PUBLIC_HOST").split(",") if h.strip()]
+    if os.environ.get("RENDER_EXTERNAL_HOSTNAME"):  # set by Render for every web service
+        hosts.append(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+    host = "0.0.0.0" if args.host == "127.0.0.1" else args.host
+    port = int(os.environ.get("PORT") or args.port)  # hosts tell the app its port this way
+    config = Config(host=host, port=port, hosted=True, public_hosts=tuple(hosts))
+    config.access_key = setting("INVITE") or None
+    try:
+        server = make_server(None, config, sandboxes=sandboxes)
+    except OSError as error:
+        print(f"Can't listen on {host}:{port}: {error.strerror}.", file=sys.stderr)
+        return 1
+    print(f"Appy test server listening on {host}:{config.port}")
+    print(f"Each visitor gets their own made-up user, kept in {folder} (up to {limit} at once).")
+    print(f"Chat uses each visitor's own Groq key, with {model_name}. Nothing is connected.")
+    if config.access_key:
+        print("Visitors need the invite link: the address with ?key=<APPY_INVITE>.")
+    else:
+        print("Anyone with the address can use it. Set APPY_INVITE to require an invite link.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -815,6 +865,12 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--provider", default="anthropic", choices=PROVIDERS, help=provider_help)
     web.add_argument("--model", help=model_help)
     web.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"])
+    web.add_argument(
+        "--hosted",
+        action="store_true",
+        help="the test server for sharing a link: a made-up user per visitor, "
+        "who chats with their own free Groq key (see docs/HOSTING.md)",
+    )
     web.set_defaults(func=cmd_web)
 
     sub.add_parser("brief", help="today's brief").set_defaults(func=cmd_brief)

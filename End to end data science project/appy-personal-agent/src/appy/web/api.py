@@ -35,6 +35,8 @@ from appy.tools.triage_tools import run_triage
 from appy.weekly import build_review
 
 MAX_CHAT = 8000
+MAX_CHAT_SESSIONS = 4  # conversations kept per user; the oldest is dropped
+GROQ_KEY = re.compile(r"^[A-Za-z0-9_-]{20,200}$")
 
 
 class ApiError(Exception):
@@ -62,11 +64,15 @@ class Api:
         clock: Clock | None = None,
         services: Services | None = None,
         model_factory: Callable[[], Model] | None = None,
+        key_model: Callable[[str], Model] | None = None,
     ) -> None:
+        """``key_model`` is for the test server: each chat request brings the user's own
+        Groq key, which builds the model for that one turn and is never stored."""
         self.db = str(db)
         self.clock = clock or SystemClock()
         self.services = services or Services()
         self.model_factory = model_factory
+        self.key_model = key_model
         self.conn = connect(self.db)
         self.lock = threading.Lock()
         self.chat_lock = threading.Lock()
@@ -483,7 +489,9 @@ class Api:
         return {
             "connections": [c.__dict__ for c in self.services.status()],
             # `appy web` passes a model only when chat can work: a key, or a local model.
-            "chat_ready": bool(self.model_factory),
+            "chat_ready": bool(self.model_factory or self.key_model),
+            # On the test server each user brings their own Groq key (kept in their browser).
+            "own_key": self.key_model is not None,
             "prefs": prefs.all_values(self.conn),
             "style": style.profile(self.conn).as_dict(),
             "documents": knowledge.stats(self.conn),
@@ -578,7 +586,15 @@ class Api:
     def chat(self, *, query: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
         from appy.agent import Agent
 
-        if self.model_factory is None:
+        model: Model | None = None
+        if self.key_model is not None:
+            key = str(body.get("groq_key") or "").strip()
+            if not key:
+                raise ApiError(400, "Add your free Groq key in Settings to chat.")
+            if not GROQ_KEY.match(key):
+                raise ApiError(400, "That doesn't look like a Groq key. Copy it again from Groq.")
+            model = self.key_model(key)
+        elif self.model_factory is None:
             raise ApiError(
                 503,
                 "Chat needs a model: set ANTHROPIC_API_KEY, or restart with "
@@ -589,20 +605,52 @@ class Api:
         with self.chat_lock:
             if self._chat_conn is None:
                 self._chat_conn = connect(self.db)
-            agent = self._agents.get(session)
+            agent = self._agents.pop(session, None)  # re-added below, as the newest
             if agent is None:
                 agent = Agent(
-                    self._chat_conn, self.model_factory(), self.clock, services=self.services
+                    self._chat_conn,
+                    model or self.model_factory(),  # type: ignore[misc]
+                    self.clock,
+                    services=self.services,
                 )
-                self._agents[session] = agent
+            elif model is not None:
+                agent.model = model
+            self._agents[session] = agent
+            while len(self._agents) > MAX_CHAT_SESSIONS:
+                del self._agents[next(iter(self._agents))]
             start = len(agent.messages)
             try:
                 turn = agent.send(message)
             except Exception as error:
                 del agent.messages[start:]  # keep the history valid for the next message
-                raise ApiError(502, f"The model call failed: {str(error)[:300]}") from None
+                reason = str(error)[:300]
+                if self.key_model is not None:
+                    reason = reason.replace("GROQ_API_KEY", "your Groq key in Settings")
+                raise ApiError(502, f"The model call failed: {reason}") from None
+            finally:
+                if model is not None:
+                    agent.model = _NO_KEY  # the key is used for this turn only
         return {
             "text": turn.text,
             "approvals": [r.approval_id for r in turn.tool_results if r.approval_id],
             "tools": [{"name": r.name, "error": r.is_error} for r in turn.tool_results],
         }
+
+    def close(self) -> None:
+        """Close both database connections (the test server does this before deleting)."""
+        with self.lock, self.chat_lock:
+            self.conn.close()
+            if self._chat_conn is not None:
+                self._chat_conn.close()
+                self._chat_conn = None
+            self._agents.clear()
+
+
+class _KeyGone:
+    """Stands in for the model between turns on the test server, so no key is kept."""
+
+    def reply(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("no model between turns")
+
+
+_NO_KEY: Any = _KeyGone()

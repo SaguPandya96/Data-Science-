@@ -19,6 +19,7 @@ appy web                    # your own data, in ~/.appy/appy.db (or APPY_DB)
 | `--host 0.0.0.0` | Listens on your network so a phone on the same Wi-Fi can use it (see below). |
 | `--provider groq`, `--provider ollama` | Chat with a free open model, on Groq (needs `GROQ_API_KEY`) or on this computer, instead of Claude (see the README). |
 | `--model`, `--effort` | The model and effort for chat, as in `appy chat`. |
+| `--hosted` | The test server for sharing a link: a made-up user per visitor, chat on their own Groq key. See [HOSTING.md](HOSTING.md). |
 
 Chat needs `ANTHROPIC_API_KEY`, `--provider groq` with `GROQ_API_KEY`, or `--provider ollama`
 with Ollama running and the model pulled. Everything else, including approvals, works without either.

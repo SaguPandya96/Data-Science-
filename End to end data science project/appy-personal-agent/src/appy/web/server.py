@@ -13,6 +13,10 @@ The checks, in the order they run:
 * **Headers.** A strict Content-Security-Policy (no inline script, nothing off-site),
   no framing, no sniffing, no referrer, and no caching of API answers.
 
+On the test server (``--hosted``, see ``appy.web.hosted``) the host's HTTPS sits in front,
+the Host check accepts the public name, cookies are also ``Secure``, and each browser gets
+its own made-up user, named by a random id in an HttpOnly cookie.
+
 Nothing here talks to the outside world: the API decides what is synced or sent, and
 sending still goes through an approval.
 """
@@ -35,9 +39,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from appy.web.api import Api
+from appy.web.hosted import Sandboxes
 
 MAX_BODY = 64 * 1024
 COOKIE = "appy_key"
+TESTER_COOKIE = "appy_tester"
+TESTER_DAYS = 30
 STATIC_FILES = {
     "/": "index.html",
     "/index.html": "index.html",
@@ -84,10 +91,20 @@ class Config:
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
     access_key: str | None = None
     extra_hosts: tuple[str, ...] = ()
+    # The test server: behind the host's HTTPS, answering to its public name(s).
+    hosted: bool = False
+    public_hosts: tuple[str, ...] = ()
 
     @property
     def local_only(self) -> bool:
         return _is_loopback(self.host)
+
+    @property
+    def cookie_flags(self) -> str:
+        # Lax on the test server, so opening the link from a chat app keeps your copy.
+        if self.hosted:
+            return "HttpOnly; Secure; SameSite=Lax; Path=/"
+        return "HttpOnly; SameSite=Strict; Path=/"
 
     def allowed_host(self, header: str | None) -> bool:
         if not header:
@@ -96,6 +113,9 @@ class Config:
         if not name:  # no port given
             name, port = header, ""
         name = name.strip("[]").lower()
+        if self.hosted:  # behind the host's proxy, which picks the port
+            allowed = {h.lower() for h in self.public_hosts}
+            return not allowed or name in allowed or _is_loopback(name)
         if port != str(self.port) and not (port == "" and self.port == 80):
             return False
         if self.local_only:
@@ -112,8 +132,9 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
-    api: Api
+    api: Api | None
     config: Config
+    sandboxes: Sandboxes | None = None
     _body_read = True  # a POST answered before its body was read closes the connection
 
     # --- answers -------------------------------------------------------------------------
@@ -151,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- checks --------------------------------------------------------------------------
 
-    def _key_from_cookie(self) -> str | None:
+    def _cookie(self, name: str) -> str | None:
         raw = self.headers.get("Cookie")
         if not raw:
             return None
@@ -160,8 +181,31 @@ class Handler(BaseHTTPRequestHandler):
             jar.load(raw)
         except Exception:
             return None
-        morsel = jar.get(COOKIE)
+        morsel = jar.get(name)
         return morsel.value if morsel else None
+
+    def _key_from_cookie(self) -> str | None:
+        return self._cookie(COOKIE)
+
+    def _api(self) -> Api | None:
+        """The Api for this request: the one Api, or on the test server this browser's own.
+        Answers and returns None when the browser has no tester cookie yet."""
+        if self.sandboxes is None:
+            return self.api
+        tester = self._cookie(TESTER_COOKIE)
+        if not Sandboxes.valid(tester):
+            self._error(HTTPStatus.UNAUTHORIZED, "Reload the page to start.")
+            return None
+        return self.sandboxes.get(tester)  # type: ignore[arg-type]
+
+    def _page_headers(self) -> dict[str, str]:
+        """On the test server, a browser opening the page for the first time gets its id."""
+        if self.sandboxes is None or Sandboxes.valid(self._cookie(TESTER_COOKIE)):
+            return {}
+        tester = secrets.token_urlsafe(24)
+        age = TESTER_DAYS * 24 * 3600
+        flags = self.config.cookie_flags
+        return {"Set-Cookie": f"{TESTER_COOKIE}={tester}; Max-Age={age}; {flags}"}
 
     def _checked(self) -> bool:
         """Run the checks that apply to every request; answer and return False on failure."""
@@ -183,13 +227,15 @@ class Handler(BaseHTTPRequestHandler):
                 "text/plain",
                 headers={
                     "Location": "/",
-                    "Set-Cookie": f"{COOKIE}={key}; HttpOnly; SameSite=Strict; Path=/",
+                    "Set-Cookie": f"{COOKIE}={key}; {self.config.cookie_flags}",
                 },
             )
             return False
         self._send(
             HTTPStatus.UNAUTHORIZED,
-            b"Open the address that `appy web` printed, with its ?key=... part.",
+            b"Open the invite link you were sent, with its ?key=... part."
+            if self.config.hosted
+            else b"Open the address that `appy web` printed, with its ?key=... part.",
             "text/plain; charset=utf-8",
         )
         return False
@@ -235,8 +281,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         split = urlsplit(self.path)
         if split.path.startswith("/api/"):
+            api = self._api()
+            if api is None:
+                return
             query = {k: v[0] for k, v in parse_qs(split.query).items()}
-            status, value = self.api.handle("GET", split.path, query, None)
+            status, value = api.handle("GET", split.path, query, None)
             self._json(status, value)
             return
         name = STATIC_FILES.get(split.path)
@@ -244,7 +293,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.NOT_FOUND, b"Not found", "text/plain; charset=utf-8")
             return
         if name == "index.html":
-            self._send(HTTPStatus.OK, self.config.page(), "text/html; charset=utf-8")
+            self._send(
+                HTTPStatus.OK,
+                self.config.page(),
+                "text/html; charset=utf-8",
+                headers=self._page_headers(),
+            )
             return
         kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
         if name.endswith(".webmanifest"):
@@ -268,7 +322,14 @@ class Handler(BaseHTTPRequestHandler):
         body = self._body()
         if body is None:
             return
-        status, value = self.api.handle("POST", split.path, {}, body)
+        api = self._api()
+        if api is None:
+            return
+        if split.path == "/api/reset" and self.sandboxes is not None:
+            self.sandboxes.reset(self._cookie(TESTER_COOKIE) or "")
+            self._json(HTTPStatus.OK, {"status": "reset"})
+            return
+        status, value = api.handle("POST", split.path, {}, body)
         self._json(status, value)
 
     def _not_allowed(self) -> None:
@@ -283,9 +344,21 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write(f"{self.command} {urlsplit(self.path).path} {args[1] if args else ''}\n")
 
 
-def make_server(api: Api, config: Config, *, quiet: bool = False) -> ThreadingHTTPServer:
-    """Bind the server (port 0 picks a free one) without starting it."""
-    handler = type("AppyHandler", (Handler,), {"api": api, "config": config})
+def make_server(
+    api: Api | None,
+    config: Config,
+    *,
+    quiet: bool = False,
+    sandboxes: Sandboxes | None = None,
+) -> ThreadingHTTPServer:
+    """Bind the server (port 0 picks a free one) without starting it.
+
+    Give ``api`` for one user, or ``sandboxes`` (and ``api=None``) for the test server."""
+    if (api is None) == (sandboxes is None):
+        raise ValueError("give either an api or sandboxes")
+    handler = type(
+        "AppyHandler", (Handler,), {"api": api, "config": config, "sandboxes": sandboxes}
+    )
     server = ThreadingHTTPServer((config.host, config.port), handler)
     server.daemon_threads = True
     config.port = server.server_address[1]
@@ -293,9 +366,11 @@ def make_server(api: Api, config: Config, *, quiet: bool = False) -> ThreadingHT
     return server
 
 
-def serve_in_thread(api: Api, config: Config) -> tuple[ThreadingHTTPServer, threading.Thread]:
+def serve_in_thread(
+    api: Api | None, config: Config, *, sandboxes: Sandboxes | None = None
+) -> tuple[ThreadingHTTPServer, threading.Thread]:
     """Start the server on a background thread, for tests."""
-    server = make_server(api, config, quiet=True)
+    server = make_server(api, config, quiet=True, sandboxes=sandboxes)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, thread
