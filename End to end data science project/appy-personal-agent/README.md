@@ -20,7 +20,7 @@ questions that only hint at their topic ("What should I tell the valet to bring 
 are still the weak spot, and forgetting depends on the model labeling updates
 consistently.
 
-[How the agent works](docs/AGENT.md) · [The web app](docs/WEB.md) ·
+[How the agent works](docs/AGENT.md) · [The web app](docs/WEB.md) · [Sharing it with testers](docs/HOSTING.md) ·
 [Connecting your accounts](docs/CONNECTORS.md) · [Analysis plan and change log](docs/ANALYSIS_PLAN.md)
 
 ## Try it
@@ -36,6 +36,9 @@ Everything works without a key except chat; `export ANTHROPIC_API_KEY=...` first
 to it, or chat for free with an open model on [Groq](#a-free-cloud-model-groq) or on
 [your own computer](#a-free-local-model). `appy web --host 0.0.0.0` prints a private link
 for your phone on the same Wi-Fi.
+To let other people try it from a link, `appy web --hosted` runs a test server that gives
+each visitor their own made-up user and chats with their own free Groq key;
+[docs/HOSTING.md](docs/HOSTING.md) puts it on Render's free plan.
 [docs/WEB.md](docs/WEB.md) walks through each screen.
 
 ## What Appy does
@@ -723,7 +726,8 @@ src/appy/
   settings.py         environment settings and default folders (reads the old Keel names too)
   connectors/         Gmail and other outside services, each with a fake for tests
   web/                the web app: api.py (JSON routes), server.py (HTTP and its security
-                      checks), static/ (one page, plain JavaScript and CSS, no build step)
+                      checks), hosted.py (the test server: a made-up user per visitor),
+                      static/ (one page, plain JavaScript and CSS, no build step)
   cli.py, demo.py
 app/app.py            the older Streamlit view: chat, today, memory, goals, approvals
 configs/eval.toml     benchmark settings, fixed before each held-out run
