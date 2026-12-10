@@ -128,10 +128,10 @@ def test_a_reply_is_text_sent_with_the_key_and_no_randomness(serve):
     assert reply.stop_reason == "end_turn"
     assert reply.usage == {"input_tokens": 40, "output_tokens": 6}
     sent = fake.requests[0]
-    assert sent["model"] == DEFAULT_GROQ_MODEL == "llama-3.1-8b-instant"
+    assert sent["model"] == DEFAULT_GROQ_MODEL == "openai/gpt-oss-20b"
     assert sent["messages"][0] == {"role": "system", "content": "Be brief."}
     assert sent["temperature"] == 0 and sent["max_completion_tokens"] == 300
-    assert "tools" not in sent and "reasoning_effort" not in sent
+    assert "tools" not in sent
     assert fake.auth == ["Bearer gsk_test"]
     assert fake.agents[0].startswith("appy-personal-agent/")
 
@@ -141,6 +141,8 @@ def test_gpt_oss_thinks_briefly_and_a_cut_answer_says_so(serve):
     reply = fake.model("openai/gpt-oss-20b").reply("s", [{"role": "user", "content": "q"}], [])
     assert fake.requests[0]["reasoning_effort"] == "low"
     assert reply.stop_reason == "max_tokens"
+    fake.model("llama-3.1-8b-instant").reply("s", [{"role": "user", "content": "q"}], [])
+    assert "reasoning_effort" not in fake.requests[1]  # a model that doesn't think
 
 
 def test_tools_round_trip_through_the_agent(serve, tmp_path, clock):
@@ -249,10 +251,10 @@ def test_key_problems_and_unoffered_models_name_the_fix(serve, monkeypatch):
     with pytest.raises(ModelUnavailableError, match="rejected the key"):
         GroqModel(api_key="wrong", base_url=fake.url, requests_per_minute=0).check()
     with pytest.raises(ModelUnavailableError, match="--model openai/gpt-oss-20b"):
-        fake.model().check()
+        fake.model("llama-3.1-8b-instant").check()
     fake.model("openai/gpt-oss-20b").check()
     with pytest.raises(ModelUnavailableError, match="--model openai/gpt-oss-20b"):
-        fake.model().reply("s", [{"role": "user", "content": "q"}], [])
+        fake.model("llama-3.1-8b-instant").reply("s", [{"role": "user", "content": "q"}], [])
 
 
 def test_wait_times_in_groqs_formats():
@@ -320,8 +322,8 @@ def test_an_answer_cut_short_by_a_killed_run_is_asked_again(tmp_path):
 def test_cli_dry_run_names_groq_and_its_own_files(capsys):
     assert main(["eval-live", "--provider", "groq", "--personas", "2"]) == 1
     out = capsys.readouterr().out
-    assert "Up to 384 calls on Groq's free plan, to groq/llama-3.1-8b-instant" in out
-    assert "answers-groq-llama-3.1-8b-instant.jsonl" in out
+    assert "Up to 384 calls on Groq's free plan, to groq/openai/gpt-oss-20b" in out
+    assert "answers-groq-openai-gpt-oss-20b.jsonl" in out
     assert "not with Claude" in out and "carries on where it stopped" in out
 
 

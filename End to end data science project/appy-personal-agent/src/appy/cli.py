@@ -44,6 +44,7 @@ from pathlib import Path
 from appy import approvals
 from appy.clock import SystemClock
 from appy.db import connect
+from appy.evaluation.answer_prompts import ANSWER_PROMPT, ANSWER_PROMPTS
 from appy.memory.store import MemoryStore
 from appy.model import DEFAULT_GROQ_MODEL, DEFAULT_MODEL, DEFAULT_OLLAMA_MODEL, PROVIDERS
 from appy.settings import default_db, default_outbox, setting
@@ -766,6 +767,7 @@ def cmd_eval_live(args: argparse.Namespace) -> int:
             workers=workers,
             progress=progress,
             deadline=deadline,
+            prompt=args.prompt,
         )
     except (ModelUnavailableError, LiveRunStoppedError) as error:
         print(
@@ -943,6 +945,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-minutes",
         type=float,
         help="stop starting new calls after this long; a rerun carries on from the cache",
+    )
+    live.add_argument(
+        "--prompt",
+        default=ANSWER_PROMPT,
+        choices=sorted(ANSWER_PROMPTS),
+        help=f"answer instructions; default {ANSWER_PROMPT}. Cached answers under another "
+        "version are compared for free",
     )
     live.add_argument("--config", default=config)
     live.add_argument("--out", default=str(ROOT / "reports" / "metrics"))
