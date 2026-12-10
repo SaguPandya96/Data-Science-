@@ -5,9 +5,11 @@ name: Appy live check on Groq
 # pull request, so no one's key is used without them choosing to.
 #
 # Needs a repository secret named GROQ_API_KEY (a free key from console.groq.com).
-# Groq's free plan caps calls per day, so a run may stop part way. The answers are kept in
-# the Actions cache, and the next run with the same model carries on from where it stopped.
-# Each run uploads the answers so far and, once every answer is in, the report.
+# Groq's free plan caps calls per day, so a run may stop part way. Each run uploads the
+# answers so far as an artifact, and the next run first downloads the answers of earlier
+# runs (artifacts keep for 90 days), so it carries on from where they stopped. The Actions
+# cache was used for this at first, but actions/cache@v4 never found what it had saved
+# (runs 3 and 4 in December 2026).
 
 on:
   workflow_dispatch:
@@ -27,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # to download the answers of earlier runs
 
 concurrency:
   # Two runs at once would share one daily allowance and race on the saved answers.
@@ -71,18 +74,47 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e ".[embed,transformer]"
 
       - name: Restore downloaded encoders
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/appy/models
           key: appy-live-encoders-${{ hashFiles('End to end data science project/appy-personal-agent/configs/eval.toml') }}
           restore-keys: appy-live-encoders-
 
       - name: Restore answers from earlier runs
-        uses: actions/cache/restore@v4
-        with:
-          path: "End to end data science project/appy-personal-agent/reports/live"
-          key: appy-live-groq-${{ inputs.model }}-${{ github.run_id }}
-          restore-keys: appy-live-groq-${{ inputs.model }}-
+        # Every earlier run's saved answers, merged. Each model writes its own file, so
+        # answers from different models never mix, and duplicates are harmless.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p reports/live
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/appy-live-groq.yml/runs?per_page=30" \
+            --jq ".workflow_runs[] | select(.id != $GITHUB_RUN_ID) | .id")
+          for id in $runs; do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -n "appy-live-groq-$id" -D "$RUNNER_TEMP/earlier/$id" 2>/dev/null || true
+          done
+          # An artifact holds live/answers-*.jsonl, or the file at its top when a run
+          # stopped before writing a report.
+          mkdir -p "$RUNNER_TEMP/earlier"
+          python - "$RUNNER_TEMP/earlier" reports/live <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          earlier, live = Path(sys.argv[1]), Path(sys.argv[2])
+          merged: dict[str, dict[str, str]] = {}
+          for path in sorted(earlier.rglob("answers-groq-*.jsonl")):
+              rows = merged.setdefault(path.name, {})
+              for line in path.read_text().splitlines():
+                  try:
+                      row = json.loads(line)
+                  except ValueError:
+                      continue  # a line cut short when a run was killed
+                  rows.setdefault(row["key"], line)
+          for name, rows in merged.items():
+              (live / name).write_text("".join(line + "\n" for line in rows.values()))
+              print(f"{name}: {len(rows)} answers saved by earlier runs")
+          if not merged:
+              print("No answers saved by earlier runs.")
+          PY
 
       - name: Run the live check
         run: |
@@ -91,7 +123,7 @@ jobs:
             --max-minutes "$MAX_MINUTES" --yes
           code=$?
           set -e
-          saved=$(cat reports/live/answers-groq-*.jsonl 2>/dev/null | wc -l)
+          saved=$(cat reports/live/answers-groq-*.jsonl 2>/dev/null | wc -l)  # one line per answer
           if [ "$code" = 0 ]; then
             cat reports/metrics/live-groq-*.md >> "$GITHUB_STEP_SUMMARY"
           elif [ "$code" = 2 ] || [ "$code" = 3 ]; then
@@ -101,14 +133,6 @@ jobs:
           else
             exit "$code"
           fi
-
-      - name: Save answers for the next run
-        # Only when there is something to keep; otherwise the save step warns about a missing path.
-        if: always() && hashFiles('End to end data science project/appy-personal-agent/reports/live/*.jsonl') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: "End to end data science project/appy-personal-agent/reports/live"
-          key: appy-live-groq-${{ inputs.model }}-${{ github.run_id }}
 
       - name: Upload answers and report
         if: always()
