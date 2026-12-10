@@ -633,8 +633,8 @@ request.
 2. Open the Actions tab, pick **Appy live check on Groq**, and press **Run workflow**. Choose
    how many people and which model.
 3. When it finishes, the report is on the run's summary page and in its artifact. If Groq's
-   daily limit stopped it, run it again the next day with the same model: it keeps the answers
-   from earlier runs (for up to a week between runs) and carries on.
+   daily limit stopped it, run it again the next day with the same model: each run starts from
+   the answers saved by earlier runs (their artifacts keep for 90 days) and carries on.
 
 **Reading the report.** Besides how often each method's answers were right, the report shows,
 for each method, how often the memory holding the answer was in the prompt and how often the
